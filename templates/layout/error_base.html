@@ -1,0 +1,23 @@
+{% load static shell_tags %}<!doctype html>
+{# Stand-alone page for errors that Django renders without the request (500, 400, CSRF failure): no context processors, no database. #}
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Error{% endblock %} | {% brand "APP_NAME" %}</title>
+  <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+  <script src="{% asset 'js/theme-init.js' %}"></script>
+  <link rel="stylesheet" href="{% asset 'vendor/inter/inter.css' %}">
+  <link rel="stylesheet" href="{% asset 'vendor/bootstrap/css/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% asset 'vendor/lucide/lucide.css' %}">
+  <link rel="stylesheet" href="{% asset 'css/app.css' %}">
+</head>
+<body>
+  <main class="tv-auth-wrap">
+    <div class="tv-card tv-auth-card">
+      <a class="tv-auth-brand" href="/"><img class="tv-seal" src="{% static 'img/titas-logo-128.png' %}" alt="" width="40" height="40"><span>{% brand %}</span></a>
+      {% block auth_content %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{% load static shell_tags %}{# File preview dialog, opened by [data-preview] links (static/js/attachments.js). One per page. #}
+<div class="modal fade" id="attachmentPreview" tabindex="-1" aria-labelledby="attachmentPreviewTitle" aria-hidden="true" data-preview-modal
+     data-pdfjs="{% asset 'vendor/pdfjs/pdf.min.mjs' %}" data-pdfjs-worker="{% asset 'vendor/pdfjs/pdf.worker.min.mjs' %}" data-pdfjs-base="{% static 'vendor/pdfjs/' %}">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-md-down">
+    <div class="modal-content">
+      <div class="modal-header gap-2">
+        <h2 class="modal-title h4 text-truncate" id="attachmentPreviewTitle" data-preview-title>Preview</h2>
+        <a class="btn btn-sm btn-outline-primary ms-auto" href="#" data-preview-dl><i class="icon-download" aria-hidden="true"></i> Download</a>
+        <button type="button" class="btn-close m-0" data-bs-dismiss="modal" aria-label="Close preview"></button>
+      </div>
+      <div class="modal-body tv-preview" data-preview-body tabindex="0" role="region" aria-label="File preview (scroll with the arrow keys)"></div>
+    </div>
+  </div>
+</div>

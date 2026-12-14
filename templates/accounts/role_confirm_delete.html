@@ -1,0 +1,81 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}Delete {{ role.name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'accounts:role_list' %}">Roles</a></li>
+  <li><a href="{% url 'accounts:role_detail' role.pk %}">{{ role.name }}</a></li>
+  <li><span aria-current="page">Delete</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Delete role “{{ role.name }}”</h1>
+    <p class="tv-page-sub">The role and its permissions are removed. This cannot be undone (the audit log keeps a record).</p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <form method="post" novalidate class="tv-card" data-loading>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      <section class="tv-form-section" aria-labelledby="whoTitle">
+        <h2 class="tv-form-section-title" id="whoTitle">Who is affected</h2>
+        {% if members %}
+        <div class="alert alert-warning d-flex gap-2" role="note">
+          <i class="icon-triangle-alert mt-1" aria-hidden="true"></i>
+          <div><b>{{ members|length }} user{{ members|length|pluralize }}</b> ha{{ members|length|pluralize:"s,ve" }} this role and lose{{ members|length|pluralize:"s," }} its permissions at once.
+            {% if without_role %}<b>{{ without_role }}</b> {{ without_role|pluralize:"has,have" }} no other role and could then sign in but do almost nothing.{% endif %}
+            {% if open_work %}Open work assigned to them (<b>{{ open_work }}</b>) stays assigned - check it if they can no longer work on it.{% endif %}</div>
+        </div>
+        <div class="table-responsive">
+          <table class="table tv-table align-middle mb-0">
+            <caption class="visually-hidden">Users who have the role {{ role.name }}</caption>
+            <thead><tr><th scope="col">User</th><th scope="col">Other roles</th><th scope="col" class="text-end">Open tickets</th><th scope="col" class="text-end">Open incidents</th></tr></thead>
+            <tbody>
+              {% for m in members %}
+              <tr>
+                <td>{% if m.pk in visible_ids and perms.accounts.view_user %}<a class="tv-row-link" href="{% url 'accounts:user_detail' m.pk %}">{{ m.display_name }}</a>{% else %}<span class="fw-medium">{{ m.display_name }}</span>{% endif %}<div class="tv-cell-sub">@{{ m.username }}{% if not m.is_active %} · inactive{% endif %}</div></td>
+                <td>{% if m.other_roles %}{{ m.other_roles|join:", " }}{% else %}<span class="tv-badge tv-badge-warning">No other role</span>{% endif %}</td>
+                <td class="text-end tv-num">{{ m.open_tickets }}</td>
+                <td class="text-end tv-num">{{ m.open_incidents }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="mb-0 text-secondary">No users have this role.</p>
+        {% endif %}
+      </section>
+
+      {% if form.replacement or form.confirm %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">What happens to the members</legend>
+        {% if form.replacement %}{% include "components/form_field.html" with field=form.replacement %}{% endif %}
+        {% if form.confirm %}{% include "components/form_field.html" with field=form.confirm %}{% endif %}
+      </fieldset>
+      {% endif %}
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% url 'accounts:role_detail' role.pk %}">Cancel</a>
+        <button class="btn btn-danger" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> <i class="icon-trash-2" aria-hidden="true"></i> Delete role</button>
+      </div>
+    </form>
+  </div>
+  <aside class="col-xl-4" aria-label="Help">
+    <div class="tv-card tv-tips">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Good to know</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-users" aria-hidden="true"></i><span>Choose a role to <b>move the members</b> to, so nobody is left without access.</span></li>
+        <li><i class="icon-history" aria-hidden="true"></i><span>Each member's role change and the deleted role (with its permissions) are written to the <b>audit log</b>.</span></li>
+        <li><i class="icon-shield" aria-hidden="true"></i><span>Default roles cannot be deleted, and you cannot delete a role you have yourself.</span></li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}

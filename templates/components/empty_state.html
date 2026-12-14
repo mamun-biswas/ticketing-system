@@ -1,0 +1,7 @@
+{# Usage: {% include "components/empty_state.html" with icon="icon-users" message="No users found." hint="Optional second line" action_url=... action_label=... action_icon="icon-plus" %} #}
+<div class="tv-empty" role="status">
+  <div class="tv-empty-icon"><i class="{{ icon|default:'icon-inbox' }}" aria-hidden="true"></i></div>
+  <p class="tv-empty-title">{{ message }}</p>
+  {% if hint %}<p class="tv-empty-text">{{ hint }}</p>{% endif %}
+  {% if action_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ action_url }}">{% if action_icon %}<i class="{{ action_icon }}" aria-hidden="true"></i>{% endif %}{{ action_label }}</a>{% endif %}
+</div>

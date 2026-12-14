@@ -1,0 +1,1 @@
+{% load kb_tags %}{% if kind == "status" %}<span class="tv-badge tv-badge-{{ value|kb_status_kind }}">{{ label }}</span>{% else %}<span class="tv-badge tv-badge-planned"><i class="{{ value|kb_type_icon }}"></i> {{ label }}</span>{% endif %}

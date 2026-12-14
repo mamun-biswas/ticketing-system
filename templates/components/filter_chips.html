@@ -1,0 +1,8 @@
+{# Usage: {% include "components/filter_chips.html" with chips=filter_chips clear_url=... %} #}
+{% if chips %}
+<div class="tv-chips" aria-label="Active filters">
+  <span class="small text-secondary me-1">Filtered by</span>
+  {% for label, value, url in chips %}<span class="tv-chip"><b>{{ label }}:</b> {{ value }}<a href="{{ url }}" aria-label="Remove filter {{ label }}: {{ value }}" title="Remove filter"><i class="icon-x" aria-hidden="true"></i></a></span>{% endfor %}
+  <a class="btn btn-sm btn-ghost ms-auto" href="{{ clear_url }}">Clear all</a>
+</div>
+{% endif %}

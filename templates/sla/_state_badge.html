@@ -1,0 +1,1 @@
+{% load sla_tags %}{% if state %}<span class="tv-badge tv-badge-{{ state|sla_kind }}">{{ state|sla_label }}</span>{% endif %}

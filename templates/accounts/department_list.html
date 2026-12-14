@@ -1,0 +1,50 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}Departments{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Departments</h1><p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> department{{ paginator.count|pluralize }} and sections{% if has_filters %} match the current view{% endif %}</p></div>
+  {% if perms.accounts.add_department %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'accounts:department_create' %}"><i class="icon-plus" aria-hidden="true"></i> New department</a></div>{% endif %}
+</div>
+<div class="tv-card">
+  <form method="get" class="tv-filterbar" data-loading="#deptTable" aria-label="Filter departments">
+    {% if per_page != 20 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search"><i class="icon-search" aria-hidden="true"></i><label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search departments</label>{{ filter_form.q }}</div>
+    <label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">Status</label>{{ filter_form.status }}
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+  </form>
+  {% url 'accounts:department_list' as clear_url %}
+  {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+  <div id="deptTable">
+  {% if departments %}
+  <div class="table-responsive">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Departments</caption>
+      <thead><tr><th scope="col">Department</th><th scope="col" class="d-none d-md-table-cell">Parent</th><th scope="col" class="d-none d-md-table-cell text-end">Users</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {% for d in departments %}<tr class="{% if not d.is_active %}tv-row-muted{% endif %}">
+        <td class="tv-col-main"><div class="tv-entity"><span class="tv-entity-mark" aria-hidden="true">{{ d.code|slice:":3" }}</span><div class="min-w-0"><div class="fw-medium">{{ d.name }}</div><div class="tv-cell-sub tv-num">{{ d.code }}</div></div></div></td>
+        <td class="d-none d-md-table-cell small">{{ d.parent.name|or_dash }}</td>
+        <td class="d-none d-md-table-cell text-end tv-num">{% if perms.accounts.view_user and d.user_count %}<a href="{% url 'accounts:user_list' %}?department={{ d.pk }}">{{ d.user_count }}</a>{% else %}{{ d.user_count }}{% endif %}</td>
+        <td>{% if d.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+        <td class="text-end tv-col-actions">{% if perms.accounts.change_department %}
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ d.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'accounts:department_update' d.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+              <li><form method="post" action="{% url 'accounts:department_toggle_active' d.pk %}" data-confirm="{% if d.is_active %}Deactivate {{ d.name }}? It will no longer be offered for new assignments.{% else %}Reactivate {{ d.name }}?{% endif %}" {% if d.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Reactivate"{% endif %} data-confirm-title="{% if d.is_active %}Deactivate department{% else %}Activate department{% endif %}">{% csrf_token %}
+                <button class="dropdown-item{% if d.is_active %} text-danger{% endif %}" type="submit">{% if d.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+            </ul>
+          </div>{% endif %}
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="department" %}
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-network" message="No departments found." hint="Departments group users and appear in reports." %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

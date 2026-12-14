@@ -1,0 +1,13 @@
+{% extends "components/simple_form_page.html" %}
+{% block list_url %}{% url 'accounts:department_list' %}{% endblock %}
+{% block list_label %}Departments{% endblock %}
+{% block cancel_url %}{% url 'accounts:department_list' %}{% endblock %}
+{% block hint %}Leave the parent empty for a top-level department. Sub-departments roll up in reports.{% endblock %}
+{% block fields %}
+<div class="row g-3">
+  <div class="col-md-8">{% include "components/form_field.html" with field=form.name %}</div>
+  <div class="col-md-4">{% include "components/form_field.html" with field=form.code %}</div>
+</div>
+<div class="row g-3"><div class="col-md-8">{% include "components/form_field.html" with field=form.parent %}</div></div>
+{% include "components/form_field.html" with field=form.is_active %}
+{% endblock %}

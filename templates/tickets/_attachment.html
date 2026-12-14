@@ -1,0 +1,2 @@
+{# One ticket attachment (shared component components/attachment_item.html). Needs view_ticketattachment. #}
+{% url 'tickets:attachment_preview' a.pk as preview_url %}{% url 'tickets:attachment_download' a.pk as download_url %}{% include "components/attachment_item.html" %}

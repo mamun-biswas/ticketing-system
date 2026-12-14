@@ -1,0 +1,90 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}Vendors{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Vendors</h1>
+    <p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> vendor{{ paginator.count|pluralize }}{% if has_filters %} match the current view{% endif %}</p>
+  </div>
+  <div class="tv-page-actions">
+    {% if perms.vendors.view_vendorcontract %}<a class="btn btn-ghost" href="{% url 'vendors:contract_list' %}"><i class="icon-file-text" aria-hidden="true"></i> All contracts</a>{% endif %}
+    {% if perms.vendors.add_vendor %}<a class="btn btn-primary" href="{% url 'vendors:vendor_create' %}"><i class="icon-plus" aria-hidden="true"></i> New vendor</a>{% endif %}
+  </div>
+</div>
+
+<div class="tv-card" id="vendorResults">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+    <nav class="tv-segmented" aria-label="Vendor status">
+      {% for value, label, count, url, active in status_links %}<a href="{{ url }}" class="{% if active %}active{% endif %}"{% if active %} aria-current="page"{% endif %} data-loading-link="#vendorTable">{{ label }} <span class="tv-count-inline">{{ count }}</span></a>{% endfor %}
+    </nav>
+  </div>
+
+  <form method="get" class="tv-filterbar" data-loading="#vendorTable" aria-label="Search vendors">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    {% if filter_form.status.value %}<input type="hidden" name="status" value="{{ filter_form.status.value }}">{% endif %}
+    {% if per_page != 20 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search">
+      <i class="icon-search" aria-hidden="true"></i>
+      <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search vendors</label>{{ filter_form.q }}
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Search</button>
+  </form>
+
+  {% url 'vendors:vendor_list' as clear_url %}
+  {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+
+  <div id="vendorTable">
+  {% if vendors %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Vendors</caption>
+      <thead><tr>
+        {% include "components/sort_th.html" with key="name" label="Vendor" url=sort_urls.name sort=sort target="#vendorTable" %}
+        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#vendorTable" %}
+        <th scope="col" class="d-none d-xl-table-cell">Primary contact</th>
+        <th scope="col" class="d-none d-xl-table-cell text-end">Services</th>
+        <th scope="col" class="d-none d-md-table-cell text-end">Active contracts</th>
+        <th scope="col" class="d-none d-md-table-cell">Next expiry</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for v in vendors %}<tr>
+        <td class="tv-col-main">
+          <div class="tv-entity">
+            <span class="tv-entity-mark" aria-hidden="true">{{ v.name|org_initials }}</span>
+            <div class="min-w-0">
+              <a class="tv-row-link" href="{% url 'vendors:vendor_detail' v.pk %}">{{ v.name }}</a>
+              {% if v.registration_no %}<div class="tv-cell-sub">{{ v.registration_no }}</div>{% endif %}
+            </div>
+          </div>
+        </td>
+        <td>{% include "vendors/_status_badge.html" with status=v.status label=v.get_status_display %}</td>
+        <td class="d-none d-xl-table-cell">{% for c in v.primary_contacts %}<div class="small">{{ c.name }}</div><div class="tv-cell-sub">{{ c.phone|default:c.email }}</div>{% empty %}<span class="text-secondary">—</span>{% endfor %}</td>
+        <td class="d-none d-xl-table-cell text-end tv-num">{{ v.service_count }}</td>
+        <td class="d-none d-md-table-cell text-end tv-num">{{ v.active_contracts }}</td>
+        <td class="d-none d-md-table-cell text-nowrap">{% if v.next_expiry %}<span class="small tv-num">{{ v.next_expiry|date:"d M Y" }}</span>{% if v.next_expiry <= warning_date %} <span class="tv-badge tv-badge-warning"><i class="icon-hourglass" aria-hidden="true"></i> Soon</span>{% endif %}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ v.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'vendors:vendor_detail' v.pk %}"><i class="icon-eye" aria-hidden="true"></i> Open vendor</a></li>
+              {% if perms.vendors.change_vendor %}<li><a class="dropdown-item" href="{% url 'vendors:vendor_update' v.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>{% endif %}
+              {% if perms.vendors.add_vendorcontract %}<li><a class="dropdown-item" href="{% url 'vendors:contract_create' v.pk %}"><i class="icon-file-plus" aria-hidden="true"></i> Add contract</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="vendor" %}
+  {% elif has_filters %}
+    {% include "components/empty_state.html" with icon="icon-search-x" message="No vendors found." hint="Try a different search or remove the filter." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% else %}
+    {% if perms.vendors.add_vendor %}{% url 'vendors:vendor_create' as new_url %}{% endif %}
+    {% include "components/empty_state.html" with icon="icon-building-2" message="No vendors found." hint="Add the companies that supply your systems and services." action_url=new_url action_label="New vendor" action_icon="icon-plus" %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

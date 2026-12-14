@@ -1,0 +1,4 @@
+# Development and QA tools only - never needed on the server (technical audit TEST-003, Dec 2026).
+# Install after the application's packages:  pip install -r requirements.lock -r requirements-dev.txt
+# Measure test coverage:  coverage run manage.py test --parallel 1  then  coverage report  (or: coverage html)
+coverage==7.18.0

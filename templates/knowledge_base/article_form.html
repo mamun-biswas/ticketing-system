@@ -1,0 +1,106 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'kb:article_list' %}">Knowledge base</a></li>
+  {% if article %}<li><a href="{% url 'kb:article_detail' article.pk %}">{{ article.title|truncatechars:30 }}</a></li><li><span aria-current="page">Edit</span></li>
+  {% else %}<li><span aria-current="page">Write article</span></li>{% endif %}
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if article %}Edit article{% else %}Write an article{% endif %}</h1>
+    {% if source %}<p class="tv-page-sub"><i class="icon-wand-sparkles" aria-hidden="true"></i> Pre-filled from {{ source.number }} - review and complete it before saving.</p>
+    {% elif article %}<p class="tv-page-sub">{{ article.title }}. Changes to the title, summary or text create a new version.</p>
+    {% else %}<p class="tv-page-sub">Write it once, save the next person an hour. New articles start as drafts.</p>{% endif %}
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" action="{{ action }}" novalidate class="tv-card" enctype="multipart/form-data" data-loading data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">What is it about?</legend>
+        <p class="tv-form-section-hint">Use the words people would search for in the title.</p>
+        {% include "components/form_field.html" with field=form.title %}
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.article_type %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.category %}</div>
+        </div>
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Content</legend>
+        <p class="tv-form-section-hint">Start with a one- or two-sentence answer, then the details.</p>
+        {% include "components/form_field.html" with field=form.summary %}
+        {% include "components/form_field.html" with field=form.body %}
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Audience and upkeep</legend>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.audience %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.review_by %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.tags %}
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Attachments <span class="tv-optional">Optional</span></legend>
+        <p class="tv-form-section-hint">Screenshots, forms or documents that help readers - they can view them in the page or download them.<span class="tv-hint-fine"> Paste a screenshot anywhere on this page with Ctrl+V.</span>{% if article %} Files already attached are listed below the form.{% endif %}</p>
+        {% include "components/attach_field.html" with field=form.file %}
+      </fieldset>
+
+      {% if form.change_note %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Change note <span class="tv-optional">Optional</span></legend>
+        {% include "components/form_field.html" with field=form.change_note hide_label=True %}
+      </fieldset>
+      {% endif %}
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> {% if article %}Save changes{% else %}Save draft{% endif %}</button>
+      </div>
+    </form>
+
+    {% if article %}
+    <section class="tv-card mt-4" aria-labelledby="attachedTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="attachedTitle">Attached files</h2><span class="small text-secondary tv-num">{{ attachments|length }} of {{ attach_max_per_article }}</span></div>
+      <div class="tv-card-body">
+        {% if attachments %}
+        {% url 'kb:article_edit' article.pk as edit_url %}
+        <div class="tv-files" aria-label="Attached files">{% for a in attachments %}{% url 'kb:attachment_preview' a.pk as preview_url %}{% url 'kb:attachment_download' a.pk as download_url %}{% url 'kb:attachment_remove' a.pk as remove_url %}{% include "components/attachment_item.html" with remove_next=edit_url %}{% endfor %}</div>
+        <p class="small text-secondary mt-3 mb-0">Removing a file hides it from the article; it stays in the records. Save your other changes first - removing reloads this page.</p>
+        {% else %}<p class="text-secondary m-0">No files attached yet. Add them with the form above.</p>{% endif %}
+      </div>
+    </section>
+    {% include "components/attachment_preview_modal.html" %}
+    {% endif %}
+  </div>
+
+  <aside class="col-xl-4" aria-label="Formatting help">
+    <div class="tv-card tv-tips tv-sticky-aside">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-type" aria-hidden="true"></i> Formatting</h2></div>
+      <dl class="tv-format-guide">
+        <div><dt><code>## Heading</code></dt><dd>Section heading</dd></div>
+        <div><dt><code>- item</code></dt><dd>Bullet list</dd></div>
+        <div><dt><code>1. step</code></dt><dd>Numbered steps</dd></div>
+        <div><dt><code>**bold**</code></dt><dd>Bold text</dd></div>
+        <div><dt><code>`code`</code></dt><dd>Command or value</dd></div>
+        <div><dt><code>[label](https://…)</code></dt><dd>Link</dd></div>
+        <div><dt><code>&gt; note</code></dt><dd>Quote or warning</dd></div>
+        <div><dt><code>```</code></dt><dd>Start or end a code block</dd></div>
+      </dl>
+      <div class="tv-card-foot">HTML is not shown as HTML; it appears as plain text.</div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/attachments.js' %}"></script>{% endblock %}

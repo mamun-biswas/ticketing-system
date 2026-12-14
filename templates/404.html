@@ -1,0 +1,14 @@
+{% extends "layout/auth_base.html" %}
+{% block title %}Page not found{% endblock %}
+{% block auth_content %}
+  <div class="tv-error">
+    <span class="tv-error-icon tv-tint-neutral" aria-hidden="true"><i class="icon-file-question"></i></span>
+    <p class="tv-error-code">Error 404</p>
+    <h1 class="tv-error-title">Page not found</h1>
+    <p class="tv-error-text">The page you requested does not exist, or the record is not visible to your account.</p>
+    <div class="tv-error-actions">
+      <a class="btn btn-primary" href="{% url 'dashboard:home' %}"><i class="icon-house" aria-hidden="true"></i> Back to dashboard</a>
+      {% if perms.tickets.view_ticket %}<a class="btn btn-ghost" href="{% url 'tickets:ticket_list' %}">Find a ticket</a>{% endif %}
+    </div>
+  </div>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% if allowed %}
+<section class="tv-card mb-4" aria-labelledby="vendorTicketsTitle">
+  <div class="tv-card-header d-flex justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="vendorTicketsTitle">Tickets for this vendor</h2>
+    {% if stats.total %}<a class="btn btn-sm btn-ghost" href="{% url 'tickets:ticket_list' %}?vendor={{ vendor.pk }}">View tickets <i class="icon-chevron-right" aria-hidden="true"></i></a>{% endif %}
+  </div>
+  {% if stats.total %}
+  <dl class="tv-minis">
+    <div><dt>Total</dt><dd class="tv-num">{{ stats.total }}</dd></div>
+    <div><dt>Not resolved</dt><dd class="tv-num">{{ stats.active }}</dd></div>
+    <div{% if stats.critical %} class="is-danger"{% endif %}><dt>Critical, active</dt><dd class="tv-num">{{ stats.critical }}</dd></div>
+    <div><dt>Resolved / closed</dt><dd class="tv-num">{{ stats.resolved|add:stats.closed }}</dd></div>
+  </dl>
+  {% else %}
+  <div class="tv-card-body small text-secondary">No tickets assigned to this vendor yet.</div>
+  {% endif %}
+</section>
+{% endif %}

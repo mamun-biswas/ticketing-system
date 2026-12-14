@@ -1,0 +1,163 @@
+{% extends "layout/base.html" %}
+{% load static ticket_tags incident_tags sla_tags shell_tags %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{{ greeting }}</h1>
+    <p class="tv-page-sub">{% if perms.tickets.view_all_tickets and not is_vendor_user %}Live overview of all tickets{% elif is_vendor_user %}Live overview of the tickets assigned to your organisation{% else %}Live overview of your tickets{% endif %}, {% now "l j F" %}.</p>
+  </div>
+  <div class="tv-page-actions">
+    {% if reports %}<a class="btn btn-outline-secondary" href="{% url 'reports:index' %}"><i class="icon-chart-column" aria-hidden="true"></i> Reports</a>{% endif %}
+    {% if perms.tickets.add_ticket %}<a class="btn btn-primary" href="{% url 'tickets:ticket_create' %}"><i class="icon-plus" aria-hidden="true"></i> New ticket</a>{% endif %}
+  </div>
+</div>
+
+{% if incidents and incidents.total %}
+<a class="tv-callout tv-callout-danger mb-4" href="{% url 'incidents:incident_list' %}?scope=active">
+  <i class="icon-octagon-alert" aria-hidden="true"></i>
+  <span><strong>Active incidents: {{ incidents.total }}</strong>
+    {% for v, label, n in incidents.by_severity %}{% if n %} <span class="tv-badge tv-badge-{{ v|severity_kind }}">{{ label }} × {{ n }}</span>{% endif %}{% endfor %}</span>
+  <span class="ms-auto small">View incidents <i class="icon-chevron-right" aria-hidden="true"></i></span>
+</a>
+{% endif %}
+
+{% if actions %}{% include "dashboard/_actions.html" %}{% endif %}
+
+{% if perms.tickets.view_ticket %}
+{# Ticket pipeline: every status in proportion #}
+<section class="tv-card tv-pipeline mb-4" aria-labelledby="pipelineTitle">
+  <div class="tv-pipeline-head">
+    <div>
+      <h2 class="tv-stat-label m-0" id="pipelineTitle">Total tickets</h2>
+      <div class="tv-pipeline-total tv-num">{{ counts.total }}</div>
+    </div>
+    <p class="tv-pipeline-hint">Where every ticket stands right now. Select a status to see its tickets.</p>
+  </div>
+  {% if counts.total %}
+  <div class="tv-pipeline-bar" role="img" aria-label="{% for s in pipeline %}{{ s.label }} {{ s.count }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+    {% for s in pipeline %}{% if s.count %}<span class="tv-seg tv-st-{{ s.kind }}" style="flex-grow: {{ s.count }}" title="{{ s.label }}: {{ s.count }}"></span>{% endif %}{% endfor %}
+  </div>
+  <ul class="tv-pipeline-legend">
+    {% for s in pipeline %}<li><a href="{% url 'tickets:ticket_list' %}?status={{ s.value }}"><span class="tv-dot tv-st-{{ s.kind }}" aria-hidden="true"></span>{{ s.label }} <b class="tv-num">{{ s.count }}</b></a></li>{% endfor %}
+  </ul>
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-ticket" message="No tickets yet." hint="New tickets will show up here as they move through the workflow." %}
+  {% endif %}
+</section>
+
+{# Key figures in one strip #}
+<section class="tv-card tv-kpis mb-4" aria-label="Key figures">
+  <a class="tv-kpi" href="{% url 'tickets:ticket_list' %}?status=active">
+    <span class="tv-stat-icon"><i class="icon-folder-open" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Open</span><span class="tv-kpi-value tv-num">{{ counts.open }}</span>
+    <span class="tv-kpi-note">{% if unassigned is not None %}{{ unassigned }} not assigned yet{% else %}New, open, in progress or reopened{% endif %}</span>
+  </a>
+  <a class="tv-kpi tv-stat-warn" href="{% url 'tickets:ticket_list' %}?status=pending">
+    <span class="tv-stat-icon"><i class="icon-hourglass" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Pending</span><span class="tv-kpi-value tv-num">{{ counts.pending }}</span>
+    <span class="tv-kpi-note">Waiting for the requester or a third party</span>
+  </a>
+  {% if sla %}
+  <a class="tv-kpi tv-stat-danger" href="{% if perms.sla.view_slapolicy %}{% url 'sla:overview' %}{% else %}{% url 'tickets:ticket_list' %}?status=active{% endif %}">
+    <span class="tv-stat-icon"><i class="icon-alarm-clock" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Overdue (SLA)</span><span class="tv-kpi-value tv-num">{{ sla.overdue }}</span>
+    <span class="tv-kpi-note">{{ sla.at_risk }} more at risk</span>
+  </a>
+  <div class="tv-kpi tv-stat-ok">
+    <span class="tv-stat-icon"><i class="icon-gauge" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">SLA compliance</span>
+    <span class="tv-kpi-value tv-num">{% if sla.resolution_pct is not None %}{{ sla.resolution_pct }}%{% else %}—{% endif %}</span>
+    <span class="tv-kpi-note">Resolved on time, last 30 days{% if sla.response_pct is not None %}; responses {{ sla.response_pct }}%{% endif %}</span>
+  </div>
+  {% else %}
+  <a class="tv-kpi tv-stat-ok" href="{% url 'tickets:ticket_list' %}?status=resolved">
+    <span class="tv-stat-icon"><i class="icon-circle-check" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Resolved / closed</span><span class="tv-kpi-value tv-num">{{ counts.resolved }}</span>
+    <span class="tv-kpi-note">Finished tickets</span>
+  </a>
+  {% endif %}
+  {% if awaiting_approval is not None %}
+  <a class="tv-kpi" href="{% url 'tickets:ticket_list' %}?scope=approval">
+    <span class="tv-stat-icon{% if awaiting_approval %} tv-stat-warn{% endif %}"><i class="icon-shield-question" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Awaiting approval</span><span class="tv-kpi-value tv-num">{{ awaiting_approval }}</span>
+    <span class="tv-kpi-note">Raised by vendor users</span>
+  </a>
+  {% endif %}
+  {% if my_open is not None %}
+  <a class="tv-kpi" href="{% url 'tickets:ticket_list' %}?scope=assigned">
+    <span class="tv-stat-icon"><i class="icon-user-check" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">Assigned to me</span><span class="tv-kpi-value tv-num">{{ my_open }}</span>
+    <span class="tv-kpi-note">Unresolved tickets in your name</span>
+  </a>
+  {% endif %}
+</section>
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-8"><section class="tv-card h-100">
+    <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0">Created and resolved</h2><span class="small text-secondary fw-normal">Last 30 days</span></div>
+    <div class="tv-card-body"><div class="tv-chart"><canvas data-chart="trend-chart" role="img" aria-label="Tickets created and resolved per day, last 30 days"></canvas></div></div>
+  </section></div>
+  <div class="col-xl-4"><section class="tv-card h-100 d-flex flex-column">
+    <div class="tv-card-header"><h2 class="h3 m-0">{% if attention_kind == "sla" %}Needs attention{% else %}{% if perms.tickets.view_all_tickets %}Latest open tickets{% else %}Your open tickets{% endif %}{% endif %}</h2></div>
+    {% if attention %}
+    <ul class="tv-attention">
+      {% for row in attention %}{% with t=row.ticket %}
+      <li><a href="{% url 'tickets:ticket_detail' t.pk %}">
+        <span class="tv-attention-main"><span class="tv-ref">{{ t.number }}</span><span class="tv-attention-title">{{ t.title }}</span></span>
+        <span class="tv-attention-meta">
+          {% if row.state %}{% include "sla/_state_badge.html" with state=row.state %}{% else %}{% include "tickets/_badges.html" with kind="status" value=t.status label=t.get_status_display %}{% endif %}
+          {% if row.due %}<span class="tv-num">Due {{ row.due|date:"d M, H:i" }}</span>{% else %}<span>{{ t.updated_at|ago }}</span>{% endif %}
+        </span>
+      </a></li>
+      {% endwith %}{% endfor %}
+    </ul>
+    {% else %}
+    {% include "components/empty_state.html" with icon="icon-circle-check" message="Nothing needs attention" hint="No breached or at-risk tickets right now." %}
+    {% endif %}
+  </section></div>
+</div>
+
+<div class="row g-4 mb-4 align-items-start">
+  <div class="{% if vendors is not None %}col-xl-4 col-lg-6{% else %}col-lg-6{% endif %}"><section class="tv-card">
+    <div class="tv-card-header"><h2 class="h3 m-0">Unresolved by priority</h2></div>
+    <ul class="tv-bars">
+      {% for value, label, n in priority_rows %}
+      <li><a href="{% url 'tickets:ticket_list' %}?status=active&amp;priority={{ value }}">
+        <span class="tv-prio tv-prio-{{ value }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ label }}</span>
+        <span class="tv-bar-track" aria-hidden="true"><span class="tv-bar-fill tv-prio-fill-{{ value }}" style="width: {% widthratio n counts.open|add:counts.pending|default:1 100 %}%"></span></span>
+        <b class="tv-num">{{ n }}</b>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section></div>
+  {% if vendors is not None %}<div class="col-xl-4 col-lg-6"><section class="tv-card">
+    <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0">Vendor-wise tickets</h2>{% if perms.reports.view_vendor_reports %}<a class="small fw-normal text-decoration-none" href="{% url 'reports:detail' 'vendors' %}">Performance report</a>{% endif %}</div>
+    {% if vendors %}<ul class="tv-bars">
+      {% for v in vendors %}<li><a href="{% url 'vendors:vendor_detail' v.id %}">
+        <span class="tv-bars-name">{{ v.name }}</span>
+        <span class="tv-bar-track" title="{{ v.pct }}% resolved"><span class="tv-bar-fill" style="width: {{ v.pct }}%"></span></span>
+        <span class="tv-bars-figs"><b class="tv-num">{{ v.unresolved }}</b> open of {{ v.total }}</span>
+      </a></li>{% endfor %}
+    </ul>
+    <p class="tv-card-foot">Bar = share of the vendor's tickets already resolved.</p>
+    {% else %}{% include "components/empty_state.html" with icon="icon-building-2" message="No tickets are assigned to vendors yet." %}{% endif %}
+  </section></div>{% endif %}
+  <div class="{% if vendors is not None %}col-xl-4{% else %}col-lg-6{% endif %}"><section class="tv-card">
+    <div class="tv-card-header"><h2 class="h3 m-0">Recent activity</h2></div>
+    {% if recent %}<ol class="tv-feed">{% for h in recent|slice:":6" %}
+      <li>
+        <span class="tv-avatar" aria-hidden="true">{% if h.actor %}{{ h.actor|initials }}{% else %}SY{% endif %}</span>
+        <div class="min-w-0">
+          <div class="tv-feed-line"><strong>{% if h.actor %}{{ h.actor.display_name }}{% else %}{{ h.actor_username|default:"System" }}{% endif %}</strong> {% if h.field == "status" %}set status to <b>{{ h.new_value }}</b>{% elif h.field == "assignee" %}assigned it to <b>{{ h.new_value|default:"nobody" }}</b>{% elif h.field == "vendor" %}set vendor <b>{{ h.new_value }}</b>{% elif h.field == "resolution" %}added a resolution{% else %}changed {{ h.field }}{% endif %}</div>
+          <a class="tv-feed-ticket" href="{% url 'tickets:ticket_detail' h.ticket_id %}"><span class="tv-ref">{{ h.ticket.number }}</span> {{ h.ticket.title|truncatechars:46 }}</a>
+        </div>
+        <time class="tv-feed-time" datetime="{{ h.created_at|date:'c' }}">{{ h.created_at|ago }}</time>
+      </li>{% endfor %}</ol>
+    {% else %}{% include "components/empty_state.html" with icon="icon-activity" message="No activity yet." %}{% endif %}
+  </section></div>
+</div>
+{{ trend_chart|json_script:"trend-chart" }}
+{% endif %}
+{% endblock %}
+{% block extra_js %}{% if perms.tickets.view_ticket %}<script src="{% asset 'vendor/chartjs/chart.umd.js' %}"></script><script src="{% asset 'js/charts.js' %}"></script>{% endif %}{% endblock %}

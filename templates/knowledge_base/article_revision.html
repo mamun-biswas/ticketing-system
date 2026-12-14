@@ -1,0 +1,27 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% load kb_tags %}
+{% block title %}{{ revision.title }} v{{ revision.version }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'kb:article_list' %}">Knowledge base</a></li>
+  <li><a href="{% url 'kb:article_history' article.pk %}">History</a></li>
+  <li><span aria-current="page">v{{ revision.version }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-callout tv-callout-info mb-4" role="status">
+  <i class="icon-history" aria-hidden="true"></i>
+  <span>This is an old version for reference. {% if revision.version != article.version %}The current version is v{{ article.version }}.{% else %}It is the current version.{% endif %}</span>
+  <a class="btn btn-sm btn-outline-secondary ms-auto" href="{% url 'kb:article_detail' article.pk %}">Open current</a>
+</div>
+<div class="tv-page-header">
+  <div class="min-w-0 tv-readable">
+    <div class="tv-article-byline mb-2"><span>Version {{ revision.version }}</span><span>{{ revision.created_at|date:"d M Y H:i" }}</span><span>{{ revision.edited_by_username|or_dash }}</span></div>
+    <h1 class="tv-page-title tv-article-h1">{{ revision.title }}</h1>
+    <p class="tv-article-lead">{{ revision.summary }}</p>
+  </div>
+</div>
+<article class="tv-card tv-readable-wide"><div class="tv-card-body tv-article-body"><div class="kb-body">{{ revision.body|kb_body }}</div></div></article>
+{% endblock %}

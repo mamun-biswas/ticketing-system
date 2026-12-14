@@ -1,0 +1,48 @@
+{% extends "layout/base.html" %}
+{% block title %}Business calendars{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Business calendars</h1>
+    <p class="tv-page-sub">Working days and hours that SLA clocks count. Policies without a calendar run 24x7.</p>
+  </div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'sla:overview' %}"><i class="icon-layout-dashboard" aria-hidden="true"></i> Overview</a>
+    <a class="btn btn-ghost" href="{% url 'sla:policy_list' %}"><i class="icon-gauge" aria-hidden="true"></i> Policies</a>
+    {% if perms.sla.add_slacalendar %}<a class="btn btn-primary" href="{% url 'sla:calendar_create' %}"><i class="icon-plus" aria-hidden="true"></i> New calendar</a>{% endif %}
+  </div>
+</div>
+
+<div class="tv-card">
+  {% if calendars %}
+  <div class="table-responsive">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Business calendars</caption>
+      <thead><tr><th scope="col">Calendar</th><th scope="col">Working days</th><th scope="col">Hours</th><th scope="col" class="d-none d-xl-table-cell text-end">Holidays</th><th scope="col" class="d-none d-xl-table-cell text-end">Policies</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {% for c in calendars %}<tr class="{% if not c.is_active %}tv-row-muted{% endif %}">
+        <td class="tv-col-main"><a class="tv-row-link" href="{% url 'sla:calendar_detail' c.pk %}">{{ c.name }}</a>{% if c.description %}<div class="tv-cell-sub">{{ c.description|truncatechars:60 }}</div>{% endif %}</td>
+        <td>{% include "sla/_week_strip.html" with calendar=c %}<span class="visually-hidden">{{ c.weekday_names|join:", " }}</span></td>
+        <td class="tv-num text-nowrap"><i class="icon-clock text-secondary" aria-hidden="true"></i> {{ c.start_time|time:"H:i" }} – {{ c.end_time|time:"H:i" }}</td>
+        <td class="d-none d-xl-table-cell text-end tv-num">{{ c.holidays.all|length }}</td>
+        <td class="d-none d-xl-table-cell text-end tv-num">{{ c.policies.all|length }}</td>
+        <td>{% if c.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ c.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'sla:calendar_detail' c.pk %}"><i class="icon-eye" aria-hidden="true"></i> View calendar</a></li>
+              {% if perms.sla.change_slacalendar %}<li><a class="dropdown-item" href="{% url 'sla:calendar_update' c.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% if perms.sla.add_slacalendar %}{% url 'sla:calendar_create' as new_url %}{% endif %}
+  {% include "components/empty_state.html" with icon="icon-calendar-range" message="No calendars defined." hint="Without a calendar, SLA clocks count every hour of every day." action_url=new_url action_label="New calendar" action_icon="icon-plus" %}
+  {% endif %}
+</div>
+{% endblock %}

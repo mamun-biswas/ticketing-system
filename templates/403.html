@@ -1,0 +1,14 @@
+{% extends "layout/auth_base.html" %}
+{% block title %}Access denied{% endblock %}
+{% block auth_content %}
+  <div class="tv-error">
+    <span class="tv-error-icon tv-tint-warning" aria-hidden="true"><i class="icon-shield-x"></i></span>
+    <p class="tv-error-code">Error 403</p>
+    <h1 class="tv-error-title">Access denied</h1>
+    <p class="tv-error-text">You do not have permission to view this page. If you need it for your work, ask a system administrator to give your account the right role.</p>
+    <div class="tv-error-actions">
+      <a class="btn btn-primary" href="{% url 'dashboard:home' %}"><i class="icon-house" aria-hidden="true"></i> Back to dashboard</a>
+      {% if user.is_authenticated %}<a class="btn btn-ghost" href="{% url 'accounts:profile' %}">See my roles</a>{% endif %}
+    </div>
+  </div>
+{% endblock %}

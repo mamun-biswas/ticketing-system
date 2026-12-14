@@ -1,0 +1,28 @@
+{% extends "layout/base.html" %}
+{# A short form in one card with an action bar. Pages extend this and set: list_url, list_label, hint (blocks: hint, fields, aside). #}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% block list_url %}{% endblock %}">{% block list_label %}{% endblock %}</a></li>
+  <li><span aria-current="page">{% if object %}Edit{% else %}New{% endif %}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header"><div><h1 class="tv-page-title">{{ title }}</h1><p class="tv-page-sub">{% block hint %}{% endblock %}</p></div></div>
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>{% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+      <fieldset class="tv-form-section">
+        {% block fields %}{% for field in form %}{% include "components/form_field.html" with field=field %}{% endfor %}{% endblock %}
+      </fieldset>
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% block cancel_url %}{% endblock %}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Save</button>
+      </div>
+    </form>
+  </div>
+  {% block aside %}{% endblock %}
+</div>
+{% endblock %}

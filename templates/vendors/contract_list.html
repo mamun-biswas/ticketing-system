@@ -1,0 +1,86 @@
+{% extends "layout/base.html" %}
+{% block title %}Contracts{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Contracts</h1>
+    <p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> contract{{ paginator.count|pluralize }} across all vendors. Add contracts from a vendor's page.</p>
+  </div>
+  {% if perms.vendors.view_vendor %}<div class="tv-page-actions"><a class="btn btn-ghost" href="{% url 'vendors:vendor_list' %}"><i class="icon-building-2" aria-hidden="true"></i> Vendors</a></div>{% endif %}
+</div>
+
+<section class="tv-card tv-kpis tv-kpis-4 mb-4" aria-label="Contracts at a glance">
+  <a class="tv-kpi tv-stat-ok" href="?status=active"><span class="tv-stat-icon"><i class="icon-file-check" aria-hidden="true"></i></span><span class="tv-kpi-label">Active</span><span class="tv-kpi-value tv-num">{{ summary.active }}</span><span class="tv-kpi-note">running today</span></a>
+  <a class="tv-kpi tv-stat-warn{% if summary.expiring %}{% endif %}" href="?expiring=30"><span class="tv-stat-icon"><i class="icon-hourglass" aria-hidden="true"></i></span><span class="tv-kpi-label">Ending in 30 days</span><span class="tv-kpi-value tv-num">{{ summary.expiring }}</span><span class="tv-kpi-note">plan renewals</span></a>
+  <a class="tv-kpi tv-stat-danger" href="?status=expired"><span class="tv-stat-icon"><i class="icon-calendar-x" aria-hidden="true"></i></span><span class="tv-kpi-label">Expired</span><span class="tv-kpi-value tv-num">{{ summary.expired }}</span><span class="tv-kpi-note">still marked active</span></a>
+  <a class="tv-kpi" href="?status=draft"><span class="tv-stat-icon"><i class="icon-file-pen" aria-hidden="true"></i></span><span class="tv-kpi-label">Draft</span><span class="tv-kpi-value tv-num">{{ summary.draft }}</span><span class="tv-kpi-note">not signed yet</span></a>
+</section>
+
+<div class="tv-card" id="contractResults">
+  <form method="get" class="tv-filterbar" data-loading="#contractTable" aria-label="Filter contracts">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    {% if per_page != 20 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search">
+      <i class="icon-search" aria-hidden="true"></i>
+      <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search contracts</label>{{ filter_form.q }}
+    </div>
+    <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#contractFilterMore" aria-expanded="false" aria-controls="contractFilterMore">
+      <i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters{% if filter_chips %} <span class="tv-badge tv-badge-planned">{{ filter_chips|length }}</span>{% endif %}
+    </button>
+    <div class="tv-filter-more collapse" id="contractFilterMore">
+      <label class="visually-hidden" for="{{ filter_form.vendor.id_for_label }}">Vendor</label>{{ filter_form.vendor }}
+      <label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">Status</label>{{ filter_form.status }}
+      <label class="visually-hidden" for="{{ filter_form.expiring.id_for_label }}">Expiring within</label>{{ filter_form.expiring }}
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+  </form>
+
+  {% url 'vendors:contract_list' as clear_url %}
+  {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+
+  <div id="contractTable">
+  {% if contracts %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Contracts</caption>
+      <thead><tr>
+        {% include "components/sort_th.html" with key="number" label="Contract" url=sort_urls.number sort=sort target="#contractTable" %}
+        {% include "components/sort_th.html" with key="vendor" label="Vendor" url=sort_urls.vendor sort=sort target="#contractTable" cls="d-none d-lg-table-cell" %}
+        {% include "components/sort_th.html" with key="end" label="Period" url=sort_urls.end sort=sort target="#contractTable" %}
+        {% include "components/sort_th.html" with key="value" label="Value" url=sort_urls.value sort=sort target="#contractTable" cls="d-none d-xl-table-cell text-end" %}
+        <th scope="col">Status</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for c in contracts %}<tr>
+        <td class="tv-col-main">
+          <div class="tv-ref">{{ c.contract_no }}</div>
+          <a class="tv-row-link" href="{% url 'vendors:contract_detail' c.pk %}">{{ c.title }}</a>
+          <div class="tv-cell-sub d-lg-none">{{ c.vendor.name }}</div>
+        </td>
+        <td class="d-none d-lg-table-cell">{% if perms.vendors.view_vendor %}<a class="tv-row-link fw-normal" href="{% url 'vendors:vendor_detail' c.vendor_id %}">{{ c.vendor.name }}</a>{% else %}{{ c.vendor.name }}{% endif %}</td>
+        <td class="text-nowrap">{% include "vendors/_period.html" with c=c %}</td>
+        <td class="d-none d-xl-table-cell text-end tv-num text-nowrap">{% if c.value is not None %}<span class="text-secondary small">{{ c.currency }}</span> {{ c.value|floatformat:"2g" }}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+        <td>{% include "vendors/_status_badge.html" with status=c.effective_status label=c.effective_status_label %}</td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ c.contract_no }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'vendors:contract_detail' c.pk %}"><i class="icon-eye" aria-hidden="true"></i> Open contract</a></li>
+              {% if perms.vendors.change_vendorcontract %}<li><a class="dropdown-item" href="{% url 'vendors:contract_update' c.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="contract" %}
+  {% elif has_filters %}
+    {% include "components/empty_state.html" with icon="icon-search-x" message="No contracts match your filters." hint="Try a different search or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% else %}
+    {% include "components/empty_state.html" with icon="icon-file-text" message="No contracts recorded." hint="Open a vendor and add its contracts there." %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% comment %}Copy a record's reference or link (UI/UX audit L8). Use inside .tv-ticket-ref: {% include "components/copy_ref.html" with ref=ticket.number %}
+Script: static/js/app.js "Copy reference" (Clipboard API, falls back to execCommand on plain-http intranet addresses).{% endcomment %}
+<div class="dropdown tv-copy-ref">
+  <button class="btn btn-sm btn-ghost tv-copy-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Copy {{ ref }} or its link" title="Copy"><i class="icon-copy" aria-hidden="true" data-copy-icon></i></button>
+  <ul class="dropdown-menu">
+    <li><button type="button" class="dropdown-item" data-copy-text="{{ ref }}"><i class="icon-hash" aria-hidden="true"></i> Copy number</button></li>
+    <li><button type="button" class="dropdown-item" data-copy-link data-copy-label="{{ ref }}"><i class="icon-link" aria-hidden="true"></i> Copy link</button></li>
+  </ul>
+  <span class="visually-hidden" aria-live="polite" data-copy-status></span>
+</div>

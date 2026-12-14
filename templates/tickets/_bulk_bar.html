@@ -1,0 +1,32 @@
+{% comment %}Bulk actions on the ticket list (UI/UX audit M7). Staff with change_ticket only (services.bulk_actions). Row
+checkboxes join this form through form="bulkForm". Each ticket goes through the normal service; the summary says how many
+were updated or skipped and why. Script: static/js/app.js "Bulk actions".{% endcomment %}
+<form id="bulkForm" class="tv-bulk" method="post" action="{% url 'tickets:ticket_bulk' %}" data-bulk-form aria-label="Bulk actions"
+      data-confirm="Apply this change to the selected tickets?" data-confirm-title="Change selected tickets">
+  {% csrf_token %}<input type="hidden" name="next" value="{{ bulk_next }}">
+  <p class="tv-bulk-count mb-0" aria-live="polite"><span class="tv-num" data-bulk-count>0</span> selected<span class="tv-bulk-hint text-secondary"> · up to {{ bulk_limit }} at a time</span></p>
+  <div class="tv-bulk-fields">
+    <label class="visually-hidden" for="bulkAction">Action</label>
+    <select class="form-select form-select-sm" id="bulkAction" name="action" data-bulk-action>
+      <option value="">Choose an action…</option>
+      {% for key, label in bulk.actions.items %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select>
+    {% if "assign" in bulk.actions %}<span data-bulk-for="assign"><label class="visually-hidden" for="bulkAssignee">Assign to</label>
+    <select class="form-select form-select-sm" id="bulkAssignee" name="assignee">
+      <option value="none">— Unassigned —</option>
+      {% for group, opts in bulk_assignees %}<optgroup label="{{ group }}">{% for value, label in opts %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select></span>{% endif %}
+    <span data-bulk-for="priority"><label class="visually-hidden" for="bulkPriority">Priority</label>
+    <select class="form-select form-select-sm" id="bulkPriority" name="priority">
+      {% for value, label in bulk_priorities %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select></span>
+    {% if bulk.statuses %}<span data-bulk-for="status"><label class="visually-hidden" for="bulkStatus">New status</label>
+    <select class="form-select form-select-sm" id="bulkStatus" name="status" data-bulk-status>
+      {% for value, label in bulk.statuses %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select></span>
+    <span data-bulk-for="resolution"><label class="visually-hidden" for="bulkNote">Resolution (used where a ticket has none)</label>
+    <input class="form-control form-control-sm" id="bulkNote" name="note" maxlength="2000" placeholder="Resolution (used where a ticket has none)"></span>{% endif %}
+    <button class="btn btn-sm btn-primary" type="submit" data-bulk-apply>Apply</button>
+    <button class="btn btn-sm btn-ghost" type="button" data-bulk-clear>Clear selection</button>
+  </div>
+</form>

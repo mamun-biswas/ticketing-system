@@ -1,0 +1,34 @@
+{% load kb_tags %}{% if allowed %}
+<section class="tv-card mb-4" aria-labelledby="ticketKbTitle">
+  <div class="tv-card-header d-flex justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="ticketKbTitle">Knowledge base</h2>
+    {% if can_create %}<a class="btn btn-sm btn-outline-primary" href="{% url 'kb:article_create' %}?ticket={{ ticket.pk }}"><i class="icon-square-pen" aria-hidden="true"></i> Write article</a>{% endif %}
+  </div>
+  {% if linked %}
+  <ul class="tv-linklist">
+    {% for a in linked %}
+    <li>
+      <span class="tv-article-type tv-article-type-sm tv-kb-{{ a.article_type }}" aria-hidden="true"><i class="{{ a.article_type|kb_type_icon }}"></i></span>
+      <div class="min-w-0"><a class="tv-row-link" href="{% url 'kb:article_detail' a.pk %}">{{ a.title }}</a><div class="tv-cell-sub">{{ a.summary|truncatechars:80 }}</div></div>
+      {% if a.can_unlink %}<form method="post" action="{% url 'kb:ticket_unlink_article' ticket.pk a.pk %}" data-confirm="Unlink this article from the ticket?" data-confirm-tone="danger" data-confirm-ok="Unlink" data-confirm-title="Unlink article">{% csrf_token %}
+        <button class="btn btn-sm btn-ghost tv-danger-ghost" type="submit" aria-label="Unlink article {{ a.title }}" title="Unlink"><i class="icon-unlink" aria-hidden="true"></i></button></form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if suggestions %}
+  <div class="tv-panel-sub{% if linked %} border-top{% endif %}">
+    <div class="tv-panel-sub-title"><i class="icon-lightbulb" aria-hidden="true"></i> {% if staff %}Suggested articles{% else %}Articles that may help{% endif %}</div>
+    <ul class="tv-plainlist">{% for a in suggestions %}<li><a href="{% url 'kb:article_detail' a.pk %}">{{ a.title }}</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if can_link %}
+  <form method="post" action="{% url 'kb:ticket_link_article' ticket.pk %}" class="tv-inline-form">{% csrf_token %}
+    <label class="visually-hidden" for="linkArticleSelect">Article to link</label>
+    <select name="article" id="linkArticleSelect" class="form-select form-select-sm tv-inline-select">{% for a in choices %}<option value="{{ a.pk }}">{{ a.title|truncatechars:40 }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-outline-primary text-nowrap" type="submit">Link</button>
+  </form>
+  {% endif %}
+  {% if not linked and not suggestions and not can_link %}<div class="tv-card-body small text-secondary">No related articles yet.</div>{% endif %}
+</section>
+{% endif %}

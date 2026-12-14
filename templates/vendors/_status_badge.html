@@ -1,0 +1,1 @@
+{# include with status=... label=... #}<span class="tv-badge {% if status == 'active' %}tv-badge-done{% elif status == 'suspended' or status == 'expired' %}tv-badge-warning{% elif status == 'terminated' %}tv-badge-danger{% elif status == 'draft' %}tv-badge-planned{% else %}tv-badge-inactive{% endif %}">{{ label }}</span>

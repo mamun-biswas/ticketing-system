@@ -1,0 +1,27 @@
+{% extends "layout/base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Reports</h1>
+    <p class="tv-page-sub">Built from the tickets you can see. Choose a report, set the filters, then read it here{% if perms.reports.export_reports %} or export it to Excel or PDF{% endif %}.</p>
+  </div>
+</div>
+<ul class="tv-report-grid" aria-label="Available reports">
+  {% for r in reports %}
+  <li>
+    <a class="tv-card tv-report-card" href="{% url 'reports:detail' r.key %}">
+      <span class="tv-report-icon"><i class="{{ r.icon }}" aria-hidden="true"></i></span>
+      <span class="tv-report-body">
+        <span class="tv-report-title">{{ r.title }}</span>
+        <span class="tv-report-desc">{{ r.description }}</span>
+      </span>
+      <i class="icon-chevron-right tv-report-go" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if perms.reports.export_reports %}
+<p class="small text-secondary mt-4 d-flex gap-2 align-items-center"><i class="icon-shield-check" aria-hidden="true"></i> Every export is recorded in the audit log with its filters.</p>
+{% endif %}
+{% endblock %}

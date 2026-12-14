@@ -1,0 +1,14 @@
+<ul class="tv-nav">
+  {% for g in groups %}
+    {% if g.label %}
+    <li class="tv-nav-group" data-nav-group="{{ g.key }}"{% if g.active %} data-has-active{% endif %}>
+      <button type="button" class="tv-nav-group-toggle" aria-expanded="true" aria-controls="nav-{{ g.key }}"><span>{{ g.label }}</span><i class="icon-chevron-down" aria-hidden="true"></i></button>
+      <ul class="tv-nav-sub" id="nav-{{ g.key }}">
+        {% for i in g.items %}<li><a href="{{ i.url }}" class="tv-nav-link{% if i.active %} active{% endif %}" data-nav-tip="{{ i.label }}"{% if i.active %} aria-current="page"{% endif %}><i class="{{ i.icon }}" aria-hidden="true"></i><span class="tv-nav-text">{{ i.label }}</span></a></li>{% endfor %}
+      </ul>
+    </li>
+    {% else %}
+      {% for i in g.items %}<li><a href="{{ i.url }}" class="tv-nav-link{% if i.active %} active{% endif %}" data-nav-tip="{{ i.label }}"{% if i.active %} aria-current="page"{% endif %}><i class="{{ i.icon }}" aria-hidden="true"></i><span class="tv-nav-text">{{ i.label }}</span></a></li>{% endfor %}
+    {% endif %}
+  {% endfor %}
+</ul>

@@ -1,0 +1,87 @@
+{% extends "layout/base.html" %}
+{% load vendor_tags %}
+{% block title %}{{ contract.contract_no }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  {% if perms.vendors.view_vendor %}<li><a href="{% url 'vendors:vendor_list' %}">Vendors</a></li><li><a href="{% url 'vendors:vendor_detail' contract.vendor_id %}">{{ contract.vendor.name }}</a></li>
+  {% else %}<li><a href="{% url 'vendors:contract_list' %}">Contracts</a></li>{% endif %}
+  <li><span aria-current="page">{{ contract.contract_no }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="min-w-0">
+    <div class="tv-ticket-ref"><span class="tv-ref">{{ contract.contract_no }}</span><span class="text-secondary">with {{ contract.vendor.name }}</span></div>
+    <h1 class="tv-page-title">{{ contract.title }}</h1>
+    <div class="tv-ticket-meta">
+      {% include "vendors/_status_badge.html" with status=contract.effective_status label=contract.effective_status_label %}
+      {% if contract.is_expiring_soon %}<span class="tv-badge tv-badge-warning"><i class="icon-hourglass" aria-hidden="true"></i> Ends in {{ contract.days_to_expiry }} day{{ contract.days_to_expiry|pluralize }}</span>{% endif %}
+    </div>
+  </div>
+  {% if perms.vendors.change_vendorcontract %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'vendors:contract_update' contract.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit contract</a></div>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <section class="tv-card mb-4" aria-labelledby="periodTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="periodTitle">Contract period</h2></div>
+      <div class="tv-card-body">
+        <div class="tv-timespan">
+          <div><div class="tv-target-label">Starts</div><div class="tv-timespan-date tv-num">{{ contract.start_date|date:"d M Y" }}</div></div>
+          {% with pct=contract|contract_progress %}
+          <div class="tv-timespan-bar">
+            <div class="tv-meter tv-meter-{% if contract.effective_status == 'expired' %}danger{% elif contract.is_expiring_soon %}warning{% else %}primary{% endif %}" role="progressbar" aria-label="Contract period passed" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ pct }}%"></span></div>
+            <div class="small text-secondary text-center mt-2 tv-num">{{ pct }}% of the period has passed</div>
+          </div>
+          {% endwith %}
+          <div class="text-end"><div class="tv-target-label">Ends</div><div class="tv-timespan-date tv-num">{{ contract.end_date|date:"d M Y" }}</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tv-card mb-4" aria-labelledby="descTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="descTitle">Description</h2></div>
+      <div class="tv-card-body">{% if contract.description %}<div class="tv-pre tv-prose">{{ contract.description }}</div>{% else %}<span class="text-secondary">No description recorded.</span>{% endif %}</div>
+    </section>
+
+    {% if documents is not None %}
+    <section class="tv-card" aria-labelledby="docsTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="docsTitle">Linked documents <span class="tv-count-inline">{{ documents|length }}</span></h2>
+        {% if perms.vendors.add_vendordocument %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:document_create' contract.vendor_id %}"><i class="icon-upload" aria-hidden="true"></i> Upload</a>{% endif %}
+      </div>
+      {% if documents %}
+      <ul class="tv-linklist">
+        {% for d in documents %}
+        <li>
+          <span class="tv-file-icon" aria-hidden="true"><i class="{{ d.doc_type|doc_icon }}"></i></span>
+          <div class="min-w-0">
+            <div class="d-flex flex-wrap gap-2 align-items-center"><span class="fw-medium">{{ d.title }}</span>{% if d.is_confidential %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Confidential</span>{% endif %}</div>
+            <div class="tv-cell-sub">{{ d.original_name }}, {{ d.size|filesizeformat }}</div>
+          </div>
+          <a class="btn btn-sm btn-ghost" href="{% url 'vendors:document_download' d.pk %}" aria-label="Download {{ d.title }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents linked to this contract." hint="When uploading a document on the vendor page, choose this contract to link it." %}
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="col-xl-4" aria-label="Contract details">
+    <section class="tv-card" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
+      <dl class="tv-props">
+        <dt>Vendor</dt><dd>{% if perms.vendors.view_vendor %}<a href="{% url 'vendors:vendor_detail' contract.vendor_id %}">{{ contract.vendor.name }}</a>{% else %}{{ contract.vendor.name }}{% endif %}</dd>
+        <dt>Status</dt><dd>{% include "vendors/_status_badge.html" with status=contract.effective_status label=contract.effective_status_label %}</dd>
+        <dt>Value</dt><dd class="tv-num">{% if contract.value is not None %}{{ contract.currency }} {{ contract.value|floatformat:"2g" }}{% else %}—{% endif %}</dd>
+        <dt>Period</dt><dd class="tv-num">{{ contract.start_date|date:"d M Y" }} – {{ contract.end_date|date:"d M Y" }}</dd>
+        <dt>Last updated</dt><dd class="tv-num">{{ contract.updated_at|date:"d M Y, H:i" }}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

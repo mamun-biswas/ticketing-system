@@ -1,0 +1,225 @@
+{% extends "layout/base.html" %}
+{% load static sla_tags incident_tags kb_tags ticket_tags shell_tags %}
+{% block title %}{{ ticket.number }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'tickets:ticket_list' %}">Tickets</a></li>
+  <li><span aria-current="page">{{ ticket.number }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+{% sla_info_map ticket_list as sla_map %}
+<div class="tv-page-header tv-ticket-header">
+  <div class="min-w-0">
+    <div class="tv-ticket-ref">
+      <span class="tv-ref">{{ ticket.number }}</span>{% include "components/copy_ref.html" with ref=ticket.number %}
+      <span class="text-secondary">opened by {{ ticket.created_by.display_name|default:ticket.requester.display_name }}, {{ ticket.created_at|ago }}</span>
+    </div>
+    <h1 class="tv-page-title">{{ ticket.title }}</h1>
+    <div class="tv-ticket-meta">
+      {% include "tickets/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}
+      <span class="tv-prio tv-prio-{{ ticket.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ ticket.get_priority_display }} priority</span>
+      {% ticket_sla_chip ticket %}
+      <span class="tv-meta-sep" aria-hidden="true"></span>
+      <span class="small text-secondary"><i class="icon-tag" aria-hidden="true"></i> {{ ticket.category.name }}{% if ticket.subcategory %} › {{ ticket.subcategory.name }}{% endif %}</span>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if can_take %}<form method="post" action="{% url 'tickets:ticket_take' ticket.pk %}">{% csrf_token %}<button class="btn btn-outline-primary" type="submit"><i class="icon-user-check" aria-hidden="true"></i> Assign to me</button></form>{% endif %}
+    {% if can_edit %}<a class="btn btn-outline-secondary" href="{% url 'tickets:ticket_edit' ticket.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
+    {% if comment_form %}<a class="btn btn-primary" href="#composer"><i class="icon-message-square-text" aria-hidden="true"></i> Reply</a>{% endif %}
+  </div>
+</div>
+
+{% if ticket.awaiting_approval %}
+<section class="tv-approval mb-4" aria-labelledby="approvalTitle">
+  <div class="tv-approval-head">
+    <span class="tv-approval-icon" aria-hidden="true"><i class="icon-shield-question"></i></span>
+    <div class="min-w-0">
+      <h2 class="h4 m-0" id="approvalTitle">Awaiting approval</h2>
+      <p class="m-0">Raised by {{ ticket.requester.display_name }}{% if ticket.vendor %} ({{ ticket.vendor.name }}){% endif %}.
+        {% if approve_form %}Approve it to put it in the queue as a new ticket, or reject it with a reason the vendor will see.
+        {% elif request.user.vendor_id %}{{ ORG_NAME }} reviews it before work starts. You can add comments in the meantime.
+        {% else %}A ticket manager or administrator must approve it before it can be assigned.{% endif %}</p>
+    </div>
+  </div>
+  {% if approve_form %}
+  <div class="tv-approval-actions">
+    <form method="post" action="{% url 'tickets:ticket_approve' ticket.pk %}" class="tv-approval-form" novalidate>{% csrf_token %}
+      {% include "components/form_field.html" with field=approve_form.priority %}
+      <button class="btn btn-primary" type="submit"><i class="icon-check" aria-hidden="true"></i> Approve</button>
+    </form>
+    <details class="tv-approval-reject"{% if reject_form.errors %} open{% endif %}>
+      <summary class="btn btn-outline-danger"><i class="icon-x" aria-hidden="true"></i> Reject…</summary>
+      <form method="post" action="{% url 'tickets:ticket_reject' ticket.pk %}" class="mt-3" novalidate
+            data-confirm="The vendor will see your reason and the ticket becomes read-only." data-confirm-tone="danger" data-confirm-ok="Reject" data-confirm-title="Reject {{ ticket.number }}?">{% csrf_token %}
+        {% include "components/form_field.html" with field=reject_form.reason %}
+        <button class="btn btn-danger" type="submit">Reject ticket</button>
+      </form>
+    </details>
+  </div>
+  {% endif %}
+</section>
+{% elif ticket.status == "rejected" %}
+<div class="tv-callout tv-callout-muted mb-4" role="status">
+  <i class="icon-circle-x" aria-hidden="true"></i>
+  <span><b>Not approved</b>{% if ticket.reviewed_by %} by {{ ticket.reviewed_by.display_name }}{% endif %}{% if ticket.reviewed_at %} on {{ ticket.reviewed_at|date:"d M Y, H:i" }}{% endif %}. The reason is in the conversation below. This ticket is read-only.</span>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  {# ---------------- main column ---------------- #}
+  <div class="col-xl-8 col-lg-7 min-w-0">
+    <section class="tv-card mb-4" aria-labelledby="descTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="descTitle">Description</h2></div>
+      <div class="tv-card-body">
+        <div class="tv-pre tv-prose">{{ ticket.description }}</div>
+        {% if attachments %}
+        <div class="tv-files" aria-label="Attachments">
+          {% for a in attachments %}
+            {% if perms.tickets.view_ticketattachment %}{% include "tickets/_attachment.html" %}
+            {% else %}<span class="tv-file"><i class="icon-paperclip" aria-hidden="true"></i><span class="tv-file-name">{{ a.original_name }}</span><span class="tv-file-size">{{ a.size|filesizeformat }}</span></span>{% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if ticket.resolution %}
+    <section class="tv-resolution mb-4" aria-labelledby="resTitle">
+      <div class="tv-resolution-head"><i class="icon-circle-check-big" aria-hidden="true"></i><h2 class="h3 m-0" id="resTitle">Resolution</h2>
+        {% if ticket.resolved_at %}<span class="small ms-auto">{{ ticket.resolved_at|date:"d M Y, H:i" }}</span>{% endif %}</div>
+      <div class="tv-pre">{{ ticket.resolution }}</div>
+    </section>
+    {% endif %}
+
+    <section class="tv-card" aria-labelledby="activityTitle">
+      <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="activityTitle">Activity</h2>
+        <div class="tv-segmented" role="group" aria-label="Show activity" data-activity-filter>
+          <button type="button" class="active" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="talk" aria-pressed="false">Comments <span class="tv-count-inline">{{ activity_counts.comments }}</span></button>
+          <button type="button" data-filter="event" aria-pressed="false">Changes <span class="tv-count-inline">{{ activity_counts.events }}</span></button>
+        </div>
+      </div>
+      <ol class="tv-stream" id="activity">
+        {% for a in activity %}
+          {% if a.kind == "event" %}{% with h=a.item ev=a.item|history_event %}
+          <li class="tv-stream-event{% if ev.tone %} tv-tone-{{ ev.tone }}{% endif %}" data-kind="event">
+            <span class="tv-stream-icon"><i class="{{ ev.icon }}" aria-hidden="true"></i></span>
+            <div class="tv-stream-text"><strong>{% if h.actor %}{{ h.actor.display_name }}{% else %}{{ h.actor_username|default:"System"|capfirst }}{% endif %}</strong> {{ ev.text }}</div>
+            <time class="tv-stream-time" datetime="{{ h.created_at|date:'c' }}" title="{{ h.created_at|date:'d M Y H:i' }}">{{ h.created_at|ago }}</time>
+          </li>
+          {% endwith %}{% else %}{% with c=a.item %}
+          <li class="tv-stream-msg{% if a.kind == 'note' %} is-note{% endif %}" data-kind="talk">
+            <span class="tv-avatar tv-avatar-lg" aria-hidden="true">{{ c.author|initials }}</span>
+            <div class="tv-msg">
+              <div class="tv-msg-head">
+                <strong>{{ c.author.display_name }}</strong>
+                {% if c.author_id == ticket.requester_id %}<span class="tv-badge">Requester</span>{% endif %}
+                {% if a.kind == "note" %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Internal note</span>{% endif %}
+                <time class="tv-stream-time ms-auto" datetime="{{ c.created_at|date:'c' }}" title="{{ c.created_at|date:'d M Y H:i' }}">{{ c.created_at|ago }}</time>
+              </div>
+              <div class="tv-pre tv-prose">{{ c.body }}</div>
+              {% if perms.tickets.view_ticketattachment %}{% with files=c.attachments.all %}{% if files %}
+              <div class="tv-files">{% for a in files %}{% include "tickets/_attachment.html" %}{% endfor %}</div>
+              {% endif %}{% endwith %}{% endif %}
+            </div>
+          </li>
+          {% endwith %}{% endif %}
+        {% empty %}
+          <li class="tv-stream-empty">No comments yet.</li>
+        {% endfor %}
+      </ol>
+
+      {% if comment_form %}
+      <form method="post" action="{% url 'tickets:ticket_comment' ticket.pk %}" enctype="multipart/form-data" class="tv-composer" id="composer" data-composer data-unsaved-guard>
+        {% csrf_token %}
+        <span class="tv-avatar tv-avatar-lg d-none d-sm-inline-flex" aria-hidden="true">{{ request.user|initials }}</span>
+        <div class="tv-composer-box">
+          <label class="visually-hidden" for="{{ comment_form.body.id_for_label }}">Comment</label>
+          {{ comment_form.body }}
+          {% for e in comment_form.body.errors %}<div class="tv-field-error"><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</div>{% endfor %}
+          <div class="tv-composer-bar">
+            {% if comment_form.is_internal %}
+            <div class="form-check form-switch m-0">
+              {{ comment_form.is_internal }}
+              <label class="form-check-label small" for="{{ comment_form.is_internal.id_for_label }}"><i class="icon-lock" aria-hidden="true"></i> Internal note <span class="text-secondary">(hidden from the requester)</span></label>
+            </div>
+            {% endif %}
+            {% if comment_form.file %}
+            {{ comment_form.file }}
+            <label class="tv-attach btn btn-sm btn-ghost" for="{{ comment_form.file.id_for_label }}"><i class="icon-paperclip" aria-hidden="true"></i> <span>Attach files</span></label>
+            {% endif %}
+            <button class="btn btn-primary btn-sm ms-auto" type="submit" data-composer-submit><i class="icon-send" aria-hidden="true"></i> <span>Add comment</span></button>
+          </div>
+          {% if comment_form.file %}
+          {% include "tickets/_attach_list.html" %}
+          <p class="tv-attach-hint" id="{{ comment_form.file.auto_id }}_hint"><span class="tv-hint-fine"><i class="icon-clipboard-paste" aria-hidden="true"></i> Paste a screenshot here (Ctrl+V) or attach files</span><span class="tv-hint-touch"><i class="icon-paperclip" aria-hidden="true"></i> Attach photos or files</span> - up to {{ attach_max_mb }} MB each.</p>
+          {% endif %}
+        </div>
+      </form>
+      {% elif ticket.is_closed %}
+      <div class="tv-card-foot d-flex gap-2 align-items-center"><i class="icon-lock" aria-hidden="true"></i> This ticket is closed. Reopen it to add comments.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  {# ---------------- side panel ---------------- #}
+  <aside class="col-xl-4 col-lg-5" aria-label="Ticket details and actions">
+    <section class="tv-card mb-4" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
+      <dl class="tv-props">
+        <dt>Status</dt><dd>{% include "tickets/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}</dd>
+        <dt>Priority</dt><dd><span class="tv-prio tv-prio-{{ ticket.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ ticket.get_priority_display }}</span></dd>
+        <dt>Category</dt><dd>{{ ticket.category.name }}{% if ticket.subcategory %} › {{ ticket.subcategory.name }}{% endif %}</dd>
+        <dt>Requester</dt><dd><span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ ticket.requester|initials }}</span><span>{{ ticket.requester.display_name }}{% if ticket.requester.department and not request.user.vendor_id %}<span class="tv-cell-sub d-block">{{ ticket.requester.department.name }}</span>{% endif %}</span></span></dd>
+        <dt>Assignee</dt>
+        <dd class="tv-props-row">
+          {% if ticket.assignee %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ ticket.assignee|initials }}</span><span>{{ ticket.assignee.display_name }}{% if ticket.assignee.vendor_id %}<span class="tv-cell-sub d-block">{{ ticket.assignee.vendor.name }}</span>{% endif %}</span></span>{% else %}<span class="text-secondary">Unassigned</span>{% endif %}
+          {% if assign_form %}<button class="btn btn-sm btn-ghost tv-props-edit" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel" aria-expanded="{% if assign_form.errors %}true{% else %}false{% endif %}" aria-controls="assignPanel">Change</button>{% endif %}
+        </dd>
+        <dt>Vendor</dt><dd>{% if ticket.vendor %}{% if perms.vendors.view_vendor %}<a href="{% url 'vendors:vendor_detail' ticket.vendor_id %}">{{ ticket.vendor.name }}</a>{% else %}{{ ticket.vendor.name }}{% endif %}{% else %}<span class="text-secondary">None</span>{% endif %}</dd>
+        {% with info=sla_map|lookup:ticket.pk %}{% if info and info.due %}<dt>Due</dt><dd class="tv-num">{{ info.due|date:"d M Y, H:i" }}</dd>{% endif %}{% endwith %}
+        <dt>Created</dt><dd class="tv-num">{{ ticket.created_at|date:"d M Y, H:i" }}</dd>
+        {% if ticket.requires_approval and ticket.reviewed_at %}<dt>{% if ticket.status == "rejected" %}Rejected{% else %}Approved{% endif %}</dt><dd><span class="tv-num">{{ ticket.reviewed_at|date:"d M Y, H:i" }}</span>{% if ticket.reviewed_by %}<span class="tv-cell-sub d-block">by {{ ticket.reviewed_by.display_name }}</span>{% endif %}</dd>{% endif %}
+        <dt>Last updated</dt><dd class="tv-num">{{ ticket.updated_at|date:"d M Y, H:i" }}</dd>
+        {% if ticket.resolved_at %}<dt>Resolved</dt><dd class="tv-num">{{ ticket.resolved_at|date:"d M Y, H:i" }}</dd>{% endif %}
+        {% if ticket.closed_at %}<dt>Closed</dt><dd class="tv-num">{{ ticket.closed_at|date:"d M Y, H:i" }}</dd>{% endif %}
+      </dl>
+      {% if assign_form %}
+      <div class="collapse{% if assign_form.errors %} show{% endif %}" id="assignPanel">
+        <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="tv-panel-form" novalidate>{% csrf_token %}
+          {% for field in assign_form %}{% include "components/form_field.html" with field=field %}{% endfor %}
+          <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" type="submit">Save assignment</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel">Cancel</button></div>
+        </form>
+      </div>
+      {% endif %}
+    </section>
+
+    {% if status_form %}
+    <section class="tv-card mb-4" aria-labelledby="statusTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="statusTitle">Change status</h2></div>
+      <form method="post" action="{% url 'tickets:ticket_status' ticket.pk %}" class="tv-card-body" novalidate data-status-form>{% csrf_token %}
+        {% include "components/form_field.html" with field=status_form.status %}
+        <div data-show-for="resolved closed">{% include "components/form_field.html" with field=status_form.resolution %}</div>
+        <div data-show-for="reopened">{% include "components/form_field.html" with field=status_form.reason %}</div>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Update status</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% ticket_sla_panel ticket %}
+
+    {% ticket_incident_panel ticket %}
+
+    {% ticket_kb_panel ticket %}
+  </aside>
+</div>
+{% if perms.tickets.view_ticketattachment %}
+{% include "components/attachment_preview_modal.html" %}
+{% endif %}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/attachments.js' %}"></script><script src="{% asset 'js/tickets.js' %}"></script>{% endblock %}

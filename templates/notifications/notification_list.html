@@ -1,0 +1,52 @@
+{% extends "layout/base.html" %}
+{% load notification_tags shell_tags %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Notifications</h1><p class="tv-page-sub"><span class="tv-num">{{ unread_total }}</span> unread</p></div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'notifications:settings' %}"><i class="icon-sliders-horizontal" aria-hidden="true"></i> Settings</a>
+    {% if unread_total %}<form method="post" action="{% url 'notifications:read_all' %}" data-loading>{% csrf_token %}<button class="btn btn-outline-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span><i class="icon-check-check" aria-hidden="true"></i> Mark all as read</button></form>{% endif %}
+  </div>
+</div>
+
+<div class="tv-readable-wide">
+  <nav class="tv-segmented mb-3" aria-label="Show">
+    <a href="{% url 'notifications:list' %}"{% if not only_unread %} class="active" aria-current="page"{% endif %}>All</a>
+    <a href="?unread=1"{% if only_unread %} class="active" aria-current="page"{% endif %}>Unread <span class="tv-count-inline">{{ unread_total }}</span></a>
+  </nav>
+
+  {% if notifications %}
+  {% regroup notifications by created_at|day_label as days %}
+  {% for day in days %}
+  <section class="tv-card mb-3" aria-labelledby="day{{ forloop.counter }}">
+    <div class="tv-card-header py-2"><h2 class="tv-day-title m-0" id="day{{ forloop.counter }}">{{ day.grouper }}</h2></div>
+    <ul class="tv-notif-list">
+      {% for n in day.list %}
+      <li class="tv-notif{% if not n.is_read %} is-unread{% endif %}">
+        <span class="tv-notif-icon tv-tint-{{ n.event_type|notif_tone }}" aria-hidden="true"><i class="{{ n.event_type|notif_icon }}"></i></span>
+        <div class="min-w-0 flex-grow-1">
+          <div class="tv-notif-title">{% if not n.is_read %}<span class="tv-unread-dot" aria-hidden="true"></span><span class="visually-hidden">Unread: </span>{% endif %}{% if n.link %}<a href="{% url 'notifications:open' n.pk %}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}</div>
+          {% if n.message %}<div class="tv-notif-msg">{{ n.message }}</div>{% endif %}
+          <div class="tv-cell-sub"><span>{{ n.get_event_type_display }}</span>, <time datetime="{{ n.created_at|date:'c' }}" title="{{ n.created_at|date:'d M Y H:i' }}">{{ n.created_at|ago }}</time></div>
+        </div>
+        {% if not n.is_read %}<form method="post" action="{% url 'notifications:read' n.pk %}">{% csrf_token %}
+          <button class="btn btn-sm btn-ghost" type="submit" title="Mark read"><i class="icon-check" aria-hidden="true"></i><span class="tv-label-sm-up"> Mark read</span><span class="visually-hidden">: {{ n.title }}</span></button></form>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  {% if page_obj.paginator.num_pages > 1 %}<div class="tv-card">{% include "components/pagination.html" with page_obj=page_obj querystring=querystring %}</div>{% endif %}
+  {% else %}
+  <div class="tv-card">
+  {% if only_unread %}
+    {% url 'notifications:list' as all_url %}
+    {% include "components/empty_state.html" with icon="icon-check-check" message="You're all caught up." hint="No unread notifications." action_url=all_url action_label="Show all" %}
+  {% else %}
+    {% include "components/empty_state.html" with icon="icon-bell" message="You have no notifications." hint="You'll be told here when tickets you follow change." %}
+  {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

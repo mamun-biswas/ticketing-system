@@ -1,0 +1,21 @@
+# Runtime dependencies. Tested with Django 5.2.20, python-dotenv 1.2.3, Python 3.10+ (developed on 3.12).
+# (asgiref and sqlparse are installed automatically as Django dependencies; on Windows Django also pulls in tzdata.)
+Django>=5.2,<5.3
+python-dotenv>=1.0,<2.0
+# Phase 9: report exports (pure-Python wheels, work on Windows without a compiler)
+openpyxl>=3.1,<3.2
+reportlab>=4.2,<6
+# Bangla in PDF reports: reportlab uses HarfBuzz (uharfbuzz, binary wheels for Windows/Linux/macOS, no compiler) to join
+# Bangla letters and place vowel signs; the font itself is bundled in apps/reports/fonts (Hind Siliguri, SIL OFL).
+uharfbuzz>=0.45,<1
+# Phase 10: production server (works on Windows) and static-file serving without a separate web server
+waitress>=3.0,<4
+whitenoise>=6.6,<7
+# Pillow is used by reportlab for images in PDFs; 13.0+ fixes known security issues found by pip-audit (Phase 10)
+pillow>=13.0
+# Ticket attachment preview (built-in, pure Python; LibreOffice is optional and not a pip package):
+# Word -> HTML, PowerPoint text/pictures, old Excel .xls, and safe XML parsing for openpyxl
+mammoth>=1.13,<2
+python-pptx>=1.0.2,<2
+xlrd>=2.0,<3
+defusedxml>=0.7,<1

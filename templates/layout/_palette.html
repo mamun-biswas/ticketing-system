@@ -1,0 +1,46 @@
+{% load shell_tags %}{% comment %}Command palette (Ctrl+K / Cmd+K) and keyboard-shortcut help (UI/UX audit M6). Data: shell_tags.palette_data
+(the same permission-filtered pages as the sidebar). Script: static/js/app.js "Command palette". Accessible: modal dialog,
+combobox + listbox with aria-activedescendant, arrow keys, Enter, Esc.{% endcomment %}
+{% palette_data as palette %}{{ palette|json_script:"tv-palette-data" }}
+<div class="modal tv-palette" id="tvPalette" tabindex="-1" aria-labelledby="tvPaletteTitle" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <h2 class="visually-hidden" id="tvPaletteTitle">Go to a page or search</h2>
+    <div class="tv-palette-search">
+      <i class="icon-search" aria-hidden="true"></i>
+      <input id="tvPaletteInput" type="text" role="combobox" aria-expanded="true" aria-controls="tvPaletteList" aria-autocomplete="list"
+             aria-label="Page, action or ticket number" placeholder="Type a page, an action or a ticket number…" autocomplete="off" spellcheck="false">
+      <button type="button" class="btn btn-sm btn-ghost" data-bs-dismiss="modal">Esc<span class="visually-hidden"> - close</span></button>
+    </div>
+    <ul class="tv-palette-list" id="tvPaletteList" role="listbox" aria-label="Results"></ul>
+    <p class="tv-palette-empty" id="tvPaletteEmpty" hidden>Nothing matches. Try other words.</p>
+    <div class="tv-palette-foot" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>
+    <p class="visually-hidden" aria-live="polite" id="tvPaletteStatus"></p>
+  </div></div>
+</div>
+<div class="modal fade" id="tvShortcuts" tabindex="-1" aria-labelledby="tvShortcutsTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h2 class="modal-title h5" id="tvShortcutsTitle">Keyboard shortcuts</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body">
+      <table class="table tv-table tv-shortcut-table mb-3">
+        <caption class="visually-hidden">Keyboard shortcuts</caption>
+        <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd> <span class="text-secondary small">(Mac: <kbd>⌘</kbd> + <kbd>K</kbd>)</span></td><td>Go to a page, run an action or find a ticket</td></tr>
+          {% if palette.search.tickets %}<tr data-single-key><td><kbd>/</kbd></td><td>Search tickets</td></tr>{% endif %}
+          <tr data-single-key><td><kbd>?</kbd></td><td>Show this list</td></tr>
+          <tr data-single-key><td><kbd>g</kbd> then <kbd>d</kbd></td><td>Dashboard</td></tr>
+          {% if palette.search.tickets %}<tr data-single-key><td><kbd>g</kbd> then <kbd>t</kbd></td><td>Tickets</td></tr>{% endif %}
+          {% if palette.search.incidents %}<tr data-single-key><td><kbd>g</kbd> then <kbd>i</kbd></td><td>Incidents</td></tr>{% endif %}
+          {% if palette.search.kb %}<tr data-single-key><td><kbd>g</kbd> then <kbd>k</kbd></td><td>Knowledge base</td></tr>{% endif %}
+          <tr data-single-key><td><kbd>g</kbd> then <kbd>n</kbd></td><td>Notifications</td></tr>
+        </tbody>
+      </table>
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" role="switch" id="tvSingleKeys" checked>
+        <label class="form-check-label" for="tvSingleKeys">Single-key shortcuts (<kbd>/</kbd>, <kbd>?</kbd>, <kbd>g</kbd> …)</label>
+      </div>
+      <p class="small text-secondary mb-0 mt-1">Turn them off if they get in the way of speech input or other tools. Saved in this browser. <kbd>Ctrl</kbd> + <kbd>K</kbd> always works.</p>
+    </div>
+  </div></div>
+</div>

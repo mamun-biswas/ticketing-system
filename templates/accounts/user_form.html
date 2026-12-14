@@ -1,0 +1,101 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'accounts:user_list' %}">Users</a></li>
+  {% if object %}<li><a href="{% url 'accounts:user_detail' object.pk %}">{{ object.display_name }}</a></li><li><span aria-current="page">Edit</span></li>
+  {% else %}<li><span aria-current="page">New user</span></li>{% endif %}
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if object %}Edit user{% else %}New user{% endif %}</h1>
+    <p class="tv-page-sub">{% if object %}@{{ object.username }}. The username cannot be changed.{% else %}Create a sign-in for a colleague or a vendor's staff member.{% endif %}</p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Person</legend>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.first_name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.last_name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.email %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.phone %}</div>
+        </div>
+      </fieldset>
+
+      {% if form.username %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Sign-in</legend>
+        <p class="tv-form-section-hint">Share the first password safely; the person should change it after signing in.</p>
+        {% include "components/form_field.html" with field=form.username %}
+        {% if form.password1 %}
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/password_field.html" with field=form.password1 %}</div>
+          <div class="col-md-6">{% include "components/password_field.html" with field=form.password2 %}</div>
+        </div>
+        {% endif %}
+      </fieldset>
+      {% endif %}
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Employee information</legend>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.employee_id %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.designation %}</div>
+        </div>
+        <div class="row g-3"><div class="col-md-6">{% include "components/form_field.html" with field=form.department %}</div></div>
+      </fieldset>
+
+      <fieldset class="tv-form-section" data-user-type-form>
+        <legend class="tv-form-section-title">Access</legend>
+        <p class="tv-form-section-hint">Choose the user type first: it decides which roles you can give. Roles decide what this person can see and do.</p>
+        <div class="row g-3"><div class="col-md-8">{% include "components/form_field.html" with field=form.user_type %}</div></div>
+        <div class="row g-3" data-type-only="vendor"{% if form.selected_type != "vendor" %} hidden{% endif %}><div class="col-md-8">{% include "components/form_field.html" with field=form.vendor %}</div></div>
+        {% if form.roles %}
+        <div class="mb-3">
+          <fieldset{% if form.roles.errors %} aria-describedby="{{ form.roles.auto_id }}_error"{% endif %}>
+            <legend class="form-label">Roles</legend>
+            <div class="tv-role-picker">
+              {% for choice, aud in form.role_options %}
+              <label class="tv-role-option" for="{{ choice.id_for_label }}" data-type-only="{{ aud }}"{% if aud != form.selected_type %} hidden{% endif %}>
+                {{ choice.tag }}
+                <span><strong>{{ choice.choice_label }}</strong>{% with d=choice.choice_label|role_description %}{% if d %}<span>{{ d }}</span>{% elif aud == "vendor" %}<span>Custom role for vendor users.</span>{% endif %}{% endwith %}</span>
+              </label>
+              {% endfor %}
+            </div>
+            <p class="small text-secondary mt-2 mb-0" data-type-only="vendor"{% if form.selected_type != "vendor" %} hidden{% endif %}>Only roles for vendor users are listed. Tickets a vendor user raises always wait for approval by {{ APP_SHORT_NAME }}.</p>
+          </fieldset>
+          {% if form.roles.errors %}<div class="tv-field-error" id="{{ form.roles.auto_id }}_error">{% for e in form.roles.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+        </div>
+        {% endif %}
+        {% include "components/form_field.html" with field=form.is_active %}
+      </fieldset>
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% if object %}{% url 'accounts:user_detail' object.pk %}{% else %}{% url 'accounts:user_list' %}{% endif %}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> {% if object %}Save changes{% else %}Create user{% endif %}</button>
+      </div>
+    </form>
+  </div>
+  <aside class="col-xl-4" aria-label="Help">
+    <div class="tv-card tv-tips">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Good to know</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-user-x" aria-hidden="true"></i><span><b>Deactivate</b> people who leave; accounts are never deleted, so their history stays.</span></li>
+        <li><i class="icon-building-2" aria-hidden="true"></i><span><b>Vendor users</b> belong to a vendor organisation, get only roles for vendor users and see only their vendor's tickets. Tickets they raise wait for approval.</span></li>
+        <li><i class="icon-history" aria-hidden="true"></i><span>Every change to an account, including roles, is written to the audit log.</span></li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}

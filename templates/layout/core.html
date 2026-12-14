@@ -1,0 +1,52 @@
+{% load static shell_tags %}<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard{% endblock %} | {{ APP_NAME }}</title>
+  <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+  <link rel="icon" href="{% static 'img/favicon-32.png' %}" type="image/png">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
+  <script src="{% asset 'js/theme-init.js' %}"></script>
+  <link rel="preload" href="{% static 'vendor/inter/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% asset 'vendor/inter/inter.css' %}">
+  <link rel="stylesheet" href="{% asset 'vendor/bootstrap/css/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% asset 'vendor/lucide/lucide.css' %}">
+  <link rel="stylesheet" href="{% asset 'css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  {% block body %}{% endblock %}
+
+  <div class="toast-container position-fixed top-0 end-0 p-3 tv-toast-area" aria-live="polite" aria-atomic="false">
+    {% for message in messages %}{% with kind=message.tags|default:"info" %}
+      <div class="toast tv-toast tv-toast-{% if kind == 'error' or kind == 'danger' %}error{% elif kind == 'debug' %}info{% else %}{{ kind }}{% endif %}" role="{% if kind == 'error' %}alert{% else %}status{% endif %}"
+           data-bs-autohide="{% if kind == 'error' or kind == 'warning' %}false{% else %}true{% endif %}" data-bs-delay="6000">
+        <div class="toast-body">
+          <i class="tv-toast-icon {% if kind == 'success' %}icon-circle-check{% elif kind == 'error' %}icon-circle-x{% elif kind == 'warning' %}icon-triangle-alert{% else %}icon-info{% endif %}" aria-hidden="true"></i>
+          <div>{{ message }}</div>
+          <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+      </div>
+    {% endwith %}{% endfor %}
+  </div>
+
+  <div class="modal fade" id="tvConfirmModal" tabindex="-1" aria-labelledby="tvConfirmTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><span class="tv-dialog-icon" id="tvConfirmIcon" aria-hidden="true"><i class="icon-circle-help"></i></span>
+        <h2 class="modal-title h5" id="tvConfirmTitle">Please confirm</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body" id="tvConfirmBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="tvConfirmOk">Confirm</button>
+      </div>
+    </div></div>
+  </div>
+
+  <script src="{% asset 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
+  <script src="{% asset 'js/app.js' %}"></script>
+  <script src="{% asset 'js/searchable-select.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,30 @@
+{% extends "layout/base.html" %}
+{% block title %}Roles{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Roles</h1><p class="tv-page-sub">Roles bundle permissions. Assign roles to users from the user form{% if perms.auth.add_group %}; create your own roles with <i>New role</i>{% endif %}.</p></div>
+  {% if perms.accounts.view_user or perms.auth.add_group %}<div class="tv-page-actions">
+    {% if perms.accounts.view_user %}<a class="btn btn-ghost" href="{% url 'accounts:user_list' %}"><i class="icon-users" aria-hidden="true"></i> Users</a>{% endif %}
+    {% if perms.auth.add_group %}<a class="btn btn-primary" href="{% url 'accounts:role_create' %}"><i class="icon-plus" aria-hidden="true"></i> New role</a>{% endif %}
+  </div>{% endif %}
+</div>
+{% if roles %}
+<ul class="tv-role-cards" aria-label="Roles">
+  {% for r in roles %}
+  <li>
+    <a class="tv-card tv-role-card" href="{% url 'accounts:role_detail' r.pk %}">
+      <span class="tv-report-icon" aria-hidden="true"><i class="icon-shield"></i></span>
+      <span class="tv-report-body">
+        <span class="tv-report-title">{{ r.name }}</span>
+        <span class="tv-report-desc">{{ r.description|default:"Custom role." }}</span>
+        <span class="tv-role-stats"><span><b class="tv-num">{{ r.user_count }}</b> user{{ r.user_count|pluralize }}</span><span><b class="tv-num">{{ r.permission_count }}</b> permission{{ r.permission_count|pluralize }}</span><span>{% if r.audience == "vendor" %}<i class="icon-building-2" aria-hidden="true"></i> For vendor users{% else %}<i class="icon-building" aria-hidden="true"></i> For internal users{% endif %}</span></span>
+      </span>
+      <i class="icon-chevron-right tv-report-go" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="tv-card">{% include "components/empty_state.html" with icon="icon-shield" message="No roles defined." %}</div>
+{% endif %}
+{% endblock %}

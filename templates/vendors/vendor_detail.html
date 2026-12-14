@@ -1,0 +1,246 @@
+{% extends "layout/base.html" %}
+{% load ticket_tags shell_tags vendor_tags %}
+{% block title %}{{ vendor.name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'vendors:vendor_list' %}">Vendors</a></li>
+  <li><span aria-current="page">{{ vendor.name }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="tv-entity tv-entity-lg min-w-0">
+    <span class="tv-entity-mark" aria-hidden="true">{{ vendor.name|org_initials }}</span>
+    <div class="min-w-0">
+      <h1 class="tv-page-title">{{ vendor.name }}</h1>
+      <div class="tv-ticket-meta mt-1">
+        {% include "vendors/_status_badge.html" with status=vendor.status label=vendor.get_status_display %}
+        <span class="small text-secondary">{{ vendor.registration_no|default:"No registration number recorded" }}</span>
+      </div>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if perms.vendors.add_vendorcontact or perms.vendors.add_vendorservice or perms.vendors.add_vendorcontract or perms.vendors.add_vendordocument %}
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="icon-plus" aria-hidden="true"></i> Add</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        {% if perms.vendors.add_vendorcontract %}<li><a class="dropdown-item" href="{% url 'vendors:contract_create' vendor.pk %}"><i class="icon-file-text" aria-hidden="true"></i> Contract</a></li>{% endif %}
+        {% if perms.vendors.add_vendordocument %}<li><a class="dropdown-item" href="{% url 'vendors:document_create' vendor.pk %}"><i class="icon-upload" aria-hidden="true"></i> Document</a></li>{% endif %}
+        {% if perms.vendors.add_vendorcontact %}<li><a class="dropdown-item" href="{% url 'vendors:contact_create' vendor.pk %}"><i class="icon-contact" aria-hidden="true"></i> Contact person</a></li>{% endif %}
+        {% if perms.vendors.add_vendorservice %}<li><a class="dropdown-item" href="{% url 'vendors:service_create' vendor.pk %}"><i class="icon-hammer" aria-hidden="true"></i> Service</a></li>{% endif %}
+      </ul>
+    </div>
+    {% endif %}
+    {% if perms.vendors.change_vendor %}<a class="btn btn-primary" href="{% url 'vendors:vendor_update' vendor.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit vendor</a>{% endif %}
+  </div>
+</div>
+
+{% if contracts is not None or services is not None or documents is not None %}
+<section class="tv-card tv-kpis tv-kpis-dense mb-4" aria-label="Vendor at a glance">
+  {% if contracts is not None %}
+  <div class="tv-kpi"><span class="tv-stat-icon"><i class="icon-file-check" aria-hidden="true"></i></span><span class="tv-kpi-label">Running contracts</span><span class="tv-kpi-value tv-num">{{ running_contracts }}</span><span class="tv-kpi-note">of {{ contracts|length }} recorded</span></div>
+  <div class="tv-kpi{% if next_end.is_expiring_soon %} tv-stat-warn{% endif %}"><span class="tv-stat-icon"><i class="icon-hourglass" aria-hidden="true"></i></span><span class="tv-kpi-label">Next contract end</span>
+    <span class="tv-kpi-value tv-kpi-value-sm tv-num">{% if next_end %}{{ next_end.end_date|date:"d M Y" }}{% else %}—{% endif %}</span>
+    <span class="tv-kpi-note">{% if next_end %}{{ next_end.contract_no }}, in {{ next_end.days_to_expiry }} day{{ next_end.days_to_expiry|pluralize }}{% else %}no running contract{% endif %}</span></div>
+  {% endif %}
+  {% if services is not None %}<div class="tv-kpi"><span class="tv-stat-icon"><i class="icon-hammer" aria-hidden="true"></i></span><span class="tv-kpi-label">Services</span><span class="tv-kpi-value tv-num">{{ services|length }}</span><span class="tv-kpi-note">provided to us</span></div>{% endif %}
+  {% if documents is not None %}<div class="tv-kpi"><span class="tv-stat-icon"><i class="icon-folder-open" aria-hidden="true"></i></span><span class="tv-kpi-label">Documents</span><span class="tv-kpi-value tv-num">{{ documents|length }}</span><span class="tv-kpi-note">{% if archived_count %}{{ archived_count }} archived{% else %}on file{% endif %}</span></div>{% endif %}
+</section>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <nav class="tv-segmented mb-3" aria-label="Sections on this page">
+      {% if contracts is not None %}<a href="#contracts">Contracts <span class="tv-count-inline">{{ contracts|length }}</span></a>{% endif %}
+      {% if documents is not None %}<a href="#documents">Documents <span class="tv-count-inline">{{ documents|length }}</span></a>{% endif %}
+      {% if contacts is not None %}<a href="#contacts">Contacts <span class="tv-count-inline">{{ contacts|length }}</span></a>{% endif %}
+      {% if recent_activity is not None %}<a href="#activity">Activity</a>{% endif %}
+    </nav>
+
+    {% if contracts is not None %}
+    <section class="tv-card mb-4 tv-anchor" id="contracts" aria-labelledby="contractsTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="contractsTitle">Contracts</h2>
+        {% if perms.vendors.add_vendorcontract %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:contract_create' vendor.pk %}"><i class="icon-plus" aria-hidden="true"></i> Add contract</a>{% endif %}
+      </div>
+      {% if contracts %}
+      <div class="table-responsive">
+        <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+          <caption class="visually-hidden">Contracts of {{ vendor.name }}</caption>
+          <thead><tr><th scope="col">Contract</th><th scope="col">Period</th><th scope="col" class="d-none d-md-table-cell text-end">Value</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+          {% for c in contracts %}<tr>
+            <td class="tv-col-main"><div class="tv-ref">{{ c.contract_no }}</div><a class="tv-row-link" href="{% url 'vendors:contract_detail' c.pk %}">{{ c.title }}</a></td>
+            <td class="text-nowrap">{% include "vendors/_period.html" with c=c %}</td>
+            <td class="d-none d-md-table-cell text-end tv-num text-nowrap">{% if c.value is not None %}<span class="text-secondary small">{{ c.currency }}</span> {{ c.value|floatformat:"2g" }}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+            <td>{% include "vendors/_status_badge.html" with status=c.effective_status label=c.effective_status_label %}</td>
+          </tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-file-text" message="No contracts recorded." hint="Record agreements with their period and value to get expiry warnings." %}
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if documents is not None %}
+    <section class="tv-card mb-4 tv-anchor" id="documents" aria-labelledby="documentsTitle">
+      <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="documentsTitle">Documents</h2>
+        <div class="d-flex gap-2 align-items-center">
+          {% if archived_count %}<a class="btn btn-sm btn-ghost" href="?{% if not show_archived %}archived=1{% endif %}#documents">{% if show_archived %}<i class="icon-eye-off" aria-hidden="true"></i> Hide archived{% else %}<i class="icon-archive" aria-hidden="true"></i> Show archived ({{ archived_count }}){% endif %}</a>{% endif %}
+          {% if perms.vendors.add_vendordocument %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:document_create' vendor.pk %}"><i class="icon-upload" aria-hidden="true"></i> Upload</a>{% endif %}
+        </div>
+      </div>
+      {% if documents %}
+      <ul class="tv-linklist">
+        {% for d in documents %}
+        <li class="{% if not d.is_active %}tv-row-muted{% endif %}">
+          <span class="tv-file-icon" aria-hidden="true"><i class="{{ d.doc_type|doc_icon }}"></i></span>
+          <div class="min-w-0">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <span class="fw-medium">{{ d.title }}</span>
+              {% if d.is_confidential %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Confidential</span>{% endif %}
+              {% if not d.is_active %}<span class="tv-badge tv-badge-inactive">Archived</span>{% endif %}
+            </div>
+            <div class="tv-cell-sub">{{ d.get_doc_type_display }}{% if d.contract %}, {{ d.contract.contract_no }}{% endif %}, {{ d.original_name }}, {{ d.size|filesizeformat }}</div>
+            <div class="tv-cell-sub">Uploaded {{ d.created_at|date:"d M Y" }}{% if d.uploaded_by %} by {{ d.uploaded_by.display_name }}{% endif %}</div>
+          </div>
+          <a class="btn btn-sm btn-ghost" href="{% url 'vendors:document_download' d.pk %}" aria-label="Download {{ d.title }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+          {% if perms.vendors.change_vendordocument %}
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions for {{ d.title }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'vendors:document_update' d.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit details</a></li>
+              <li><form method="post" action="{% url 'vendors:document_toggle_active' d.pk %}" data-confirm="{% if d.is_active %}Archive this document?{% else %}Restore this document?{% endif %}" {% if d.is_active %}data-confirm-tone="danger" data-confirm-ok="Archive"{% else %}data-confirm-ok="Restore"{% endif %}>{% csrf_token %}
+                <button class="dropdown-item{% if d.is_active %} text-danger{% endif %}" type="submit">{% if d.is_active %}<i class="icon-archive" aria-hidden="true"></i> Archive{% else %}<i class="icon-archive-restore" aria-hidden="true"></i> Restore{% endif %}</button></form></li>
+            </ul>
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents uploaded." hint="Keep agreements, certificates and invoices here; downloads are recorded." %}
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if contacts is not None %}
+    <section class="tv-card mb-4 tv-anchor" id="contacts" aria-labelledby="contactsTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="contactsTitle">Contact persons</h2>
+        {% if perms.vendors.add_vendorcontact %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:contact_create' vendor.pk %}"><i class="icon-plus" aria-hidden="true"></i> Add contact</a>{% endif %}
+      </div>
+      {% if contacts %}
+      <ul class="tv-contact-grid">
+        {% for c in contacts %}
+        <li class="tv-contact{% if not c.is_active %} tv-row-muted{% endif %}">
+          <span class="tv-avatar tv-avatar-lg" aria-hidden="true">{{ c.name|initials }}</span>
+          <div class="min-w-0 flex-grow-1">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <span class="fw-medium">{{ c.name }}</span>
+              {% if c.is_primary %}<span class="tv-badge tv-badge-planned"><i class="icon-star" aria-hidden="true"></i> Primary</span>{% endif %}
+              {% if not c.is_active %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}
+            </div>
+            <div class="tv-cell-sub">{{ c.designation|default:"No designation" }}</div>
+            <div class="tv-contact-links">
+              {% if c.phone %}<a href="tel:{{ c.phone }}"><i class="icon-phone" aria-hidden="true"></i> {{ c.phone }}</a>{% endif %}
+              {% if c.email %}<a href="mailto:{{ c.email }}"><i class="icon-mail" aria-hidden="true"></i> {{ c.email|email_wrap }}</a>{% endif %}
+            </div>
+          </div>
+          {% if perms.vendors.change_vendorcontact %}
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ c.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'vendors:contact_update' c.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+              <li><form method="post" action="{% url 'vendors:contact_toggle_active' c.pk %}" data-confirm="{% if c.is_active %}Deactivate {{ c.name }}?{% else %}Reactivate {{ c.name }}?{% endif %}" {% if c.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Reactivate"{% endif %}>{% csrf_token %}
+                <button class="dropdown-item{% if c.is_active %} text-danger{% endif %}" type="submit">{% if c.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+            </ul>
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-contact" message="No contact persons recorded." hint="Add who to call for support, escalation and billing." %}
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if recent_activity is not None %}
+    <section class="tv-card tv-anchor" id="activity" aria-labelledby="activityTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="activityTitle">Recent activity</h2>
+        <span class="small text-secondary">Vendor and related records</span>
+      </div>
+      {% if recent_activity %}
+      <ol class="tv-stream">
+        {% for log in recent_activity %}
+        <li class="tv-stream-event{% with t=log.action|audit_tone %}{% if t %} tv-tone-{{ t }}{% endif %}{% endwith %}">
+          <span class="tv-stream-icon"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i></span>
+          <div class="tv-stream-text"><strong>{{ log.actor_username|default:"System" }}</strong> {{ log.get_action_display|lower }} {{ log.content_type|record_name }} <a href="{% url 'audit_logs:log_detail' log.pk %}"><b>{{ log.object_repr }}</b></a></div>
+          <time class="tv-stream-time" datetime="{{ log.created_at|date:'c' }}" title="{{ log.created_at|date:'d M Y H:i' }}">{{ log.created_at|ago }}</time>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-history" message="No recorded activity yet." %}
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="col-xl-4" aria-label="Vendor profile">
+    <section class="tv-card mb-4" aria-labelledby="profileTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="profileTitle">Profile</h2></div>
+      <dl class="tv-props">
+        <dt>Email</dt><dd>{% if vendor.email %}<a href="mailto:{{ vendor.email }}">{{ vendor.email|email_wrap }}</a>{% else %}<span class="text-secondary">—</span>{% endif %}</dd>
+        <dt>Phone</dt><dd>{% if vendor.phone %}<a href="tel:{{ vendor.phone }}">{{ vendor.phone }}</a>{% else %}<span class="text-secondary">—</span>{% endif %}</dd>
+        <dt>Website</dt><dd class="text-break">{% if vendor.website %}<a href="{{ vendor.website }}" target="_blank" rel="noopener noreferrer">{{ vendor.website }} <i class="icon-external-link" aria-hidden="true"></i><span class="visually-hidden"> (opens in a new tab)</span></a>{% else %}<span class="text-secondary">—</span>{% endif %}</dd>
+        <dt>Address</dt><dd class="tv-pre">{{ vendor.address|or_dash }}</dd>
+        <dt>Registration</dt><dd>{{ vendor.registration_no|or_dash }}</dd>
+        <dt>Added</dt><dd class="tv-num">{{ vendor.created_at|date:"d M Y" }}</dd>
+      </dl>
+      {% if vendor.notes %}<div class="tv-card-foot"><div class="fw-medium mb-1">Notes</div><div class="tv-pre">{{ vendor.notes }}</div></div>{% endif %}
+    </section>
+
+    {% vendor_ticket_card vendor %}
+
+    {% if services is not None %}
+    <section class="tv-card mb-4" aria-labelledby="servicesTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="servicesTitle">Services provided</h2>
+        {% if perms.vendors.add_vendorservice %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:service_create' vendor.pk %}"><i class="icon-plus" aria-hidden="true"></i> Add</a>{% endif %}
+      </div>
+      {% if services %}
+      <ul class="tv-linklist">
+        {% for s in services %}
+        <li class="{% if not s.is_active %}tv-row-muted{% endif %}">
+          <div class="min-w-0">
+            <div class="fw-medium">{{ s.name }}{% if not s.is_active %} <span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</div>
+            {% if s.description %}<div class="tv-cell-sub">{{ s.description|truncatechars:120 }}</div>{% endif %}
+          </div>
+          {% if perms.vendors.change_vendorservice %}
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ s.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'vendors:service_update' s.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+              <li><form method="post" action="{% url 'vendors:service_toggle_active' s.pk %}" data-confirm="{% if s.is_active %}Deactivate this service?{% else %}Reactivate this service?{% endif %}" {% if s.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Reactivate"{% endif %}>{% csrf_token %}
+                <button class="dropdown-item{% if s.is_active %} text-danger{% endif %}" type="submit">{% if s.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+            </ul>
+          </div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="tv-card-body small text-secondary">No services recorded.</div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

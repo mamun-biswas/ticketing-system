@@ -1,0 +1,61 @@
+{% extends "layout/base.html" %}
+{% load sla_tags %}
+{% block title %}SLA policies{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">SLA policies</h1>
+    <p class="tv-page-sub">One active policy per priority. Changes apply to new tickets and to tickets whose priority changes; running tickets keep their targets.</p>
+  </div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'sla:overview' %}"><i class="icon-layout-dashboard" aria-hidden="true"></i> Overview</a>
+    {% if perms.sla.view_slacalendar %}<a class="btn btn-ghost" href="{% url 'sla:calendar_list' %}"><i class="icon-calendar-range" aria-hidden="true"></i> Calendars</a>{% endif %}
+    {% if perms.sla.add_slapolicy %}<a class="btn btn-primary" href="{% url 'sla:policy_create' %}"><i class="icon-plus" aria-hidden="true"></i> New policy</a>{% endif %}
+  </div>
+</div>
+
+<div class="tv-card">
+  {% if policies %}
+  <div class="table-responsive">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">SLA policies</caption>
+      <thead><tr>
+        <th scope="col">Policy</th><th scope="col">Priority</th>
+        <th scope="col"><span class="d-inline-flex gap-1 align-items-center"><i class="icon-message-circle-reply" aria-hidden="true"></i> First response</span></th>
+        <th scope="col"><span class="d-inline-flex gap-1 align-items-center"><i class="icon-circle-check-big" aria-hidden="true"></i> Resolution</span></th>
+        <th scope="col" class="d-none d-xl-table-cell">Calendar</th><th scope="col" class="d-none d-xl-table-cell text-end">Rules</th>
+        <th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for p in policies %}<tr class="{% if not p.is_active %}tv-row-muted{% endif %}">
+        <td class="tv-col-main"><a class="tv-row-link" href="{% url 'sla:policy_detail' p.pk %}">{{ p.name }}</a>{% if p.description %}<div class="tv-cell-sub">{{ p.description|truncatechars:70 }}</div>{% endif %}</td>
+        <td><span class="tv-prio tv-prio-{{ p.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ p.get_priority_display }}</span></td>
+        <td class="tv-num text-nowrap"><span class="visually-hidden">First response within </span>{{ p.response_minutes|duration }}</td>
+        <td class="tv-num text-nowrap"><span class="visually-hidden">Resolution within </span>{{ p.resolution_minutes|duration }}</td>
+        <td class="d-none d-xl-table-cell small">{% if p.calendar %}{{ p.calendar.name }}{% else %}24x7{% endif %}</td>
+        <td class="d-none d-xl-table-cell text-end tv-num">{{ p.rules.all|length }}</td>
+        <td>{% if p.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ p.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'sla:policy_detail' p.pk %}"><i class="icon-eye" aria-hidden="true"></i> View policy</a></li>
+              {% if perms.sla.change_slapolicy %}
+              <li><a class="dropdown-item" href="{% url 'sla:policy_update' p.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><form method="post" action="{% url 'sla:policy_toggle' p.pk %}" data-confirm="{% if p.is_active %}Deactivate {{ p.name }}? New tickets of this priority will have no SLA.{% else %}Activate {{ p.name }}?{% endif %}" {% if p.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Activate"{% endif %} data-confirm-title="{% if p.is_active %}Deactivate policy{% else %}Activate policy{% endif %}">{% csrf_token %}
+                <button class="dropdown-item{% if p.is_active %} text-danger{% endif %}" type="submit">{% if p.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+              {% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% if perms.sla.add_slapolicy %}{% url 'sla:policy_create' as new_url %}{% endif %}
+  {% include "components/empty_state.html" with icon="icon-gauge" message="No SLA policies defined." hint="Create one policy per priority to start measuring response and resolution times." action_url=new_url action_label="New policy" action_icon="icon-plus" %}
+  {% endif %}
+</div>
+{% endblock %}

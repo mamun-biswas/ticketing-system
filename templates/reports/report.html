@@ -1,0 +1,110 @@
+{% extends "layout/base.html" %}
+{% load static report_tags shell_tags %}
+{% block title %}{{ report_def.title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'reports:index' %}">Reports</a></li>
+  <li><span aria-current="page">{{ report_def.title }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="d-flex gap-3 align-items-start min-w-0">
+    <span class="tv-report-icon tv-report-icon-lg d-none d-sm-inline-flex"><i class="{{ report_def.icon }}" aria-hidden="true"></i></span>
+    <div class="min-w-0">
+      <h1 class="tv-page-title">{% if result %}{{ result.title }}{% else %}{{ report_def.title }}{% endif %}</h1>
+      <p class="tv-page-sub">{{ report_def.description }}</p>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if reports|length > 1 %}
+    <div class="dropdown">
+      <button class="btn btn-ghost dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="icon-files" aria-hidden="true"></i> Other reports</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        {% for r in reports %}<li><a class="dropdown-item{% if r.key == report_def.key %} active{% endif %}" href="{% url 'reports:detail' r.key %}"{% if r.key == report_def.key %} aria-current="page"{% endif %}><i class="{{ r.icon }}" aria-hidden="true"></i> {{ r.title }}</a></li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% if result and can_export %}
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="icon-download" aria-hidden="true"></i> Export</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="{{ export_base }}xlsx"><i class="icon-file-spreadsheet tv-ic-xlsx" aria-hidden="true"></i> Excel workbook (.xlsx)</a></li>
+        <li><a class="dropdown-item" href="{{ export_base }}pdf"><i class="icon-file-text tv-ic-pdf" aria-hidden="true"></i> PDF document</a></li>
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<form method="get" class="tv-card mb-4" data-loading aria-label="Report filters">
+  <div class="tv-report-filters">
+    {% for field in form %}
+    <div class="tv-report-filter">
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% for e in field.errors %}<div class="tv-field-error" id="{{ field.auto_id }}_error"><span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span></div>{% endfor %}
+    </div>
+    {% endfor %}
+    <div class="tv-report-filter tv-report-filter-actions">
+      <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Run report</button>
+      <a class="btn btn-ghost" href="{% url 'reports:detail' report_def.key %}">Reset</a>
+    </div>
+  </div>
+  {% if form.non_field_errors %}<div class="alert alert-danger mx-4 mb-4 d-flex gap-2" role="alert"><i class="icon-circle-alert mt-1" aria-hidden="true"></i><div>{{ form.non_field_errors }}</div></div>{% endif %}
+  {% if result %}
+  <div class="tv-report-meta">
+    <span class="d-inline-flex gap-1 align-items-center"><i class="icon-filter" aria-hidden="true"></i> {{ result.filters|join:"; " }}</span>
+    <span class="d-inline-flex gap-1 align-items-center tv-num"><i class="icon-clock" aria-hidden="true"></i> Generated {{ result.generated_at|date:"d M Y, H:i" }}</span>
+  </div>
+  {% endif %}
+</form>
+
+{% if result %}
+{% if result.summary %}
+<section class="tv-card tv-kpis tv-kpis-dense mb-4" aria-label="Summary">
+  {% for label, value, kind in result.summary %}
+  <div class="tv-kpi tv-kpi-plain">
+    <span class="tv-kpi-label">{{ label }}</span>
+    <span class="tv-kpi-value tv-num">{{ value|report_cell:kind }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if result.chart %}
+<section class="tv-card mb-4" aria-labelledby="chartTitle">
+  <div class="tv-card-header"><h2 class="h3 m-0" id="chartTitle">{{ result.chart.title }}</h2></div>
+  <div class="tv-card-body"><div class="tv-chart{% if result.chart.type == 'doughnut' %} tv-chart-sm{% endif %}"><canvas data-chart="report-chart" aria-label="{{ result.chart.title }}" role="img"></canvas></div></div>
+</section>
+{{ result.chart|json_script:"report-chart" }}
+{% endif %}
+
+{% for item in sections %}{% with s=item.section %}
+<section class="tv-card mb-4" aria-labelledby="section-{{ forloop.counter }}">
+  <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="section-{{ forloop.counter }}">{{ s.title }}</h2>
+    {% if item.page_obj %}<span class="small text-secondary tv-num">{{ item.page_obj.paginator.count }} row{{ item.page_obj.paginator.count|pluralize }}</span>{% endif %}
+  </div>
+  {% if item.rows %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table table-hover align-middle mb-0 tv-report-table">
+      <caption class="visually-hidden">{{ s.title }}</caption>
+      <thead><tr>{% for c in s.columns %}<th scope="col" class="{% if c.kind|is_numeric_kind %}text-end{% endif %}">{{ c.label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in item.rows %}<tr>{% for value, c in row|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}{% if c.kind == 'text' and forloop.counter == 2 and s.key == 'tickets' %} tv-wrap{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endfor %}
+        {% if s.totals and not item.page_obj %}<tr class="tv-total-row">{% for value, c in s.totals|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% if item.page_obj and item.page_obj.paginator.num_pages > 1 %}{% include "components/pagination.html" with page_obj=item.page_obj querystring=querystring %}{% endif %}
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-chart-column" message="No data for the selected filters." hint="Try a longer period or remove a filter." %}
+  {% endif %}
+  {% if s.note %}<div class="tv-card-foot small text-secondary d-flex gap-2"><i class="icon-info mt-1" aria-hidden="true"></i><span>{{ s.note }}</span></div>{% endif %}
+</section>
+{% endwith %}{% endfor %}
+{% endif %}
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'vendor/chartjs/chart.umd.js' %}"></script><script src="{% asset 'js/charts.js' %}"></script>{% endblock %}

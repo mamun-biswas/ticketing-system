@@ -1,0 +1,68 @@
+{% extends "layout/base.html" %}
+{% load audit_tags shell_tags %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Audit log</h1><p class="tv-page-sub">Permanent, read-only record of changes. <span class="tv-num">{{ paginator.count }}</span> entr{{ paginator.count|pluralize:"y,ies" }}{% if has_filters %} match the filters{% endif %}.</p></div>
+</div>
+{% include "audit_logs/_tabs.html" with active="log" %}
+
+<div class="tv-card">
+  <form method="get" class="tv-filterbar" data-loading="#auditTable" aria-label="Filter audit entries">
+    {% if per_page != 25 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search"><i class="icon-search" aria-hidden="true"></i><label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search record names</label>{{ filter_form.q }}</div>
+    <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#auditFilterMore" aria-expanded="false" aria-controls="auditFilterMore">
+      <i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters{% if filter_chips %} <span class="tv-badge tv-badge-planned">{{ filter_chips|length }}</span>{% endif %}
+    </button>
+    <div class="tv-filter-more collapse" id="auditFilterMore">
+      <label class="visually-hidden" for="{{ filter_form.actor.id_for_label }}">Actor</label>{{ filter_form.actor }}
+      <label class="visually-hidden" for="{{ filter_form.action.id_for_label }}">Action</label>{{ filter_form.action }}
+      <label class="visually-hidden" for="{{ filter_form.model.id_for_label }}">Record type</label>{{ filter_form.model }}
+      <div class="dropdown">
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+          <i class="icon-calendar" aria-hidden="true"></i> Date and ID{% if filter_form.date_from.value or filter_form.date_to.value or filter_form.object_id.value %} <span class="tv-badge tv-badge-planned">set</span>{% endif %}
+        </button>
+        <div class="dropdown-menu tv-dropdown-panel">
+          <div class="mb-2"><label class="form-label" for="{{ filter_form.date_from.id_for_label }}">From</label>{{ filter_form.date_from }}</div>
+          <div class="mb-2"><label class="form-label" for="{{ filter_form.date_to.id_for_label }}">To</label>{{ filter_form.date_to }}</div>
+          <div class="mb-3"><label class="form-label" for="{{ filter_form.object_id.id_for_label }}">Record ID</label>{{ filter_form.object_id }}</div>
+          <button class="btn btn-sm btn-primary w-100" type="submit">Apply</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+  </form>
+  {% if filter_form.errors %}<div class="alert alert-danger m-3 mb-0" role="alert">{% for field in filter_form %}{% for e in field.errors %}<div>{{ field.label }}: {{ e }}</div>{% endfor %}{% endfor %}</div>{% endif %}
+  {% url 'audit_logs:log_list' as clear_url %}
+  {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+
+  <div id="auditTable">
+  {% if logs %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Audit entries, newest first</caption>
+      <thead><tr><th scope="col">Record</th><th scope="col">Action</th><th scope="col" class="d-none d-md-table-cell">Actor</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="d-none d-xl-table-cell">Source</th><th scope="col" class="d-none d-xl-table-cell">IP address</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+      <tbody>
+      {% for log in logs %}<tr>
+        <td class="tv-col-main">
+          {% if log.content_type %}<div class="tv-cell-sub">{{ log.content_type.model }}</div>{% endif %}
+          <a class="tv-row-link" href="{% url 'audit_logs:log_detail' log.pk %}">{{ log.object_repr|or_dash }}</a>
+          <div class="tv-cell-sub d-md-none">{{ log.actor_username|default:"System" }}, {{ log.created_at|ago }}</div>
+        </td>
+        <td><span class="tv-badge tv-badge-{{ log.action|audit_kind }}"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i> {{ log.get_action_display }}</span></td>
+        <td class="d-none d-md-table-cell text-nowrap">{% if log.actor_username %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ log.actor_username|initials }}</span><span class="small">{{ log.actor_username }}</span></span>{% else %}<span class="small text-secondary">System</span>{% endif %}</td>
+        <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num">{{ log.created_at|date:"d M Y H:i:s" }}</div><div class="tv-cell-sub">{{ log.created_at|ago }}</div></td>
+        <td class="d-none d-xl-table-cell small">{{ log.get_source_display }}</td>
+        <td class="d-none d-xl-table-cell small tv-num">{{ log.ip_address|or_dash }}</td>
+        <td class="text-end tv-col-actions"><a class="btn btn-sm btn-ghost px-2" href="{% url 'audit_logs:log_detail' log.pk %}" aria-label="Details of audit entry {{ log.pk }}" title="Details"><i class="icon-chevron-right" aria-hidden="true"></i></a></td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="entry" %}
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-scroll-text" message="No audit entries match your filters." hint="Try a wider date range or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

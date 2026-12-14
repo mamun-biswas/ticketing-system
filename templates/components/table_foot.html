@@ -1,0 +1,10 @@
+{# Usage: {% include "components/table_foot.html" with page_obj=page_obj querystring=querystring page_sizes=page_sizes per_page=per_page noun="vendor" target="#vendorTable" %} - rows-per-page selector + pagination (or the count); target (optional) is dimmed while a page loads. #}
+<div class="tv-table-foot">
+  <form method="get" class="tv-page-size">
+    {% for key, values in request.GET.lists %}{% if key != "per_page" and key != "page" %}{% for v in values %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endif %}{% endfor %}
+    <label for="perPage">Rows per page</label>
+    <select id="perPage" name="per_page" class="form-select" data-autosubmit>{% for n in page_sizes %}<option value="{{ n }}"{% if n == per_page %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+    <noscript><button class="btn btn-sm btn-outline-secondary" type="submit">Go</button></noscript>
+  </form>
+  {% if page_obj.paginator.num_pages > 1 %}{% include "components/pagination.html" with page_obj=page_obj querystring=querystring inline=True target=target %}{% else %}<span class="small text-secondary tv-num">{{ page_obj.paginator.count }} {{ noun }}{{ page_obj.paginator.count|pluralize }}</span>{% endif %}
+</div>

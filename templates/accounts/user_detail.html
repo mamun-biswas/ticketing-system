@@ -1,0 +1,99 @@
+{% extends "layout/base.html" %}
+{% load shell_tags vendor_tags %}
+{% block title %}{{ target.display_name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'accounts:user_list' %}">Users</a></li>
+  <li><span aria-current="page">{{ target.display_name }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="tv-entity tv-entity-lg min-w-0">
+    <span class="tv-entity-mark tv-entity-round" aria-hidden="true">{{ target|initials }}</span>
+    <div class="min-w-0">
+      <h1 class="tv-page-title">{{ target.display_name }}</h1>
+      <div class="tv-ticket-meta mt-1">
+        {% if target.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}
+        <span class="small text-secondary">@{{ target.username }}</span>
+        {% if target.designation %}<span class="tv-meta-sep" aria-hidden="true"></span><span class="small text-secondary">{{ target.designation }}</span>{% endif %}
+        {% if target.vendor %}<span class="tv-badge tv-badge-info"><i class="icon-building-2" aria-hidden="true"></i> {{ target.vendor.name }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if perms.accounts.reset_user_password %}<a class="btn btn-outline-secondary" href="{% url 'accounts:user_password_reset' target.pk %}"><i class="icon-key-round" aria-hidden="true"></i> Reset password</a>{% endif %}
+    {% if perms.accounts.change_user and target.pk != request.user.pk %}
+    <form method="post" action="{% url 'accounts:user_toggle_active' target.pk %}" data-confirm="{% if target.is_active %}Deactivate {{ target.username }}? They will no longer be able to sign in.{% else %}Reactivate {{ target.username }}?{% endif %}" {% if target.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Activate"{% endif %} data-confirm-title="{% if target.is_active %}Deactivate user{% else %}Activate user{% endif %}">{% csrf_token %}
+      <button class="btn {% if target.is_active %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}" type="submit">{% if target.is_active %}<i class="icon-user-x" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-user-check" aria-hidden="true"></i> Activate{% endif %}</button>
+    </form>
+    {% endif %}
+    {% if perms.accounts.change_user %}<a class="btn btn-primary" href="{% url 'accounts:user_update' target.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit user</a>{% endif %}
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <section class="tv-card mb-4" aria-labelledby="accessTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="accessTitle">Access</h2></div>
+      <div class="tv-card-body">
+        {% if target.groups.all %}
+        <ul class="tv-role-list">
+          {% for g in target.groups.all %}
+          <li><span class="tv-file-icon" aria-hidden="true"><i class="icon-shield"></i></span>
+            <span class="min-w-0">{% if perms.auth.view_group %}<a class="tv-row-link" href="{% url 'accounts:role_detail' g.pk %}">{{ g.name }}</a>{% else %}<span class="fw-medium">{{ g.name }}</span>{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<span class="text-secondary">No roles assigned.</span>{% endif %}
+        {% if target.vendor %}<p class="small text-secondary mt-3 mb-0"><i class="icon-info" aria-hidden="true"></i> Vendor user: sees only tickets assigned to {{ target.vendor.name }}.</p>{% endif %}
+      </div>
+    </section>
+
+    {% if recent_activity is not None and perms.audit_logs.view_auditlog %}
+    <section class="tv-card" aria-labelledby="activityTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="activityTitle">Recent activity</h2>
+        <a class="btn btn-sm btn-ghost" href="{% url 'audit_logs:log_list' %}?{{ history_query }}">View full history <i class="icon-chevron-right" aria-hidden="true"></i></a>
+      </div>
+      {% if recent_activity %}
+      <ol class="tv-stream">
+        {% for log in recent_activity %}
+        <li class="tv-stream-event{% with t=log.action|audit_tone %}{% if t %} tv-tone-{{ t }}{% endif %}{% endwith %}">
+          <span class="tv-stream-icon"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i></span>
+          <div class="tv-stream-text"><strong>{{ log.actor_username|default:"System" }}</strong> <a href="{% url 'audit_logs:log_detail' log.pk %}">{{ log.get_action_display|lower }}</a> this account</div>
+          <time class="tv-stream-time" datetime="{{ log.created_at|date:'c' }}" title="{{ log.created_at|date:'d M Y H:i' }}">{{ log.created_at|ago }}</time>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-scroll-text" message="No recorded activity yet." %}
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="col-xl-4" aria-label="User details">
+    <section class="tv-card mb-4" aria-labelledby="empTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="empTitle">Employee information</h2></div>
+      <dl class="tv-props">
+        <dt>Email</dt><dd>{% if target.email %}<a href="mailto:{{ target.email }}">{{ target.email|email_wrap }}</a>{% else %}<span class="text-secondary">—</span>{% endif %}</dd>
+        <dt>Phone</dt><dd>{% if target.phone %}<a href="tel:{{ target.phone }}">{{ target.phone }}</a>{% else %}<span class="text-secondary">—</span>{% endif %}</dd>
+        <dt>Employee ID</dt><dd class="tv-num">{{ target.employee_id|or_dash }}</dd>
+        <dt>Designation</dt><dd>{{ target.designation|or_dash }}</dd>
+        <dt>Department</dt><dd>{{ target.department.full_path|or_dash }}</dd>
+        <dt>User type</dt><dd>{% if target.vendor_id %}Vendor user{% else %}Internal organisation user ({{ APP_SHORT_NAME }}){% endif %}</dd>
+        <dt>Vendor organisation</dt><dd>{% if target.vendor %}{{ target.vendor.name }} <span class="small text-secondary">(vendor user)</span>{% else %}—{% endif %}</dd>
+      </dl>
+    </section>
+    <section class="tv-card" aria-labelledby="acctTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="acctTitle">Account</h2></div>
+      <dl class="tv-props">
+        <dt>Last sign-in</dt><dd class="tv-num">{{ target.last_login|date:"d M Y H:i"|default:"Never" }}</dd>
+        <dt>Created</dt><dd class="tv-num">{{ target.created_at|date:"d M Y H:i" }}</dd>
+        <dt>Last updated</dt><dd class="tv-num">{{ target.updated_at|date:"d M Y H:i" }}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

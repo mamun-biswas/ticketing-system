@@ -1,0 +1,33 @@
+{# "Needs your action" for requesters and vendor users (dashboard.services.action_items, UI/UX audit M5). Real data only. #}
+{% load shell_tags %}
+<section class="tv-card tv-actions mb-4" aria-labelledby="actionsTitle">
+  <div class="tv-card-header"><h2 class="h3 m-0" id="actionsTitle"><i class="icon-list-todo" aria-hidden="true"></i> Needs your action</h2></div>
+  <div class="tv-actions-grid">
+    {% for g in actions.groups %}
+    <div class="tv-actions-group">
+      <div class="tv-actions-head">
+        <h3 class="tv-actions-title"><i class="{% if g.key == 'reply' %}icon-message-square-reply{% elif g.key == 'resolved' %}icon-circle-check-big{% else %}icon-ticket{% endif %}" aria-hidden="true"></i> {{ g.title }}</h3>
+        <span class="tv-badge {% if g.total and g.key == 'reply' %}tv-badge-warning{% else %}tv-badge-inactive{% endif %} tv-num">{{ g.total }}<span class="visually-hidden"> ticket{{ g.total|pluralize }}</span></span>
+      </div>
+      <p class="tv-actions-hint">{{ g.hint }}</p>
+      {% if g.rows %}
+      <ul class="tv-attention">
+        {% for row in g.rows %}{% with t=row.ticket %}
+        <li><a href="{% url 'tickets:ticket_detail' t.pk %}{% if g.key == 'reply' %}#composer{% endif %}">
+          <span class="tv-attention-main"><span class="tv-ref">{{ t.number }}</span><span class="tv-attention-title">{{ t.title }}</span></span>
+          <span class="tv-attention-meta">
+            {% if row.state %}<span class="visually-hidden">Service level: </span>{% include "sla/_state_badge.html" with state=row.state %}{% else %}{% include "tickets/_badges.html" with kind="status" value=t.status label=t.get_status_display %}{% endif %}
+            <span>{{ row.note }} {{ row.when|ago }}</span>
+          </span>
+        </a></li>
+        {% endwith %}{% endfor %}
+      </ul>
+      {% if g.total > g.rows|length %}<a class="tv-actions-more" href="{% url 'tickets:ticket_list' %}?{% if g.key == 'resolved' %}status=resolved{% else %}scope=open{% endif %}">View all {{ g.total }}<span class="visually-hidden"> – {{ g.title }}</span> <i class="icon-chevron-right" aria-hidden="true"></i></a>{% endif %}
+      {% else %}
+      <p class="tv-actions-empty"><i class="icon-circle-check" aria-hidden="true"></i> Nothing here right now.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if actions.approval %}<div class="tv-card-foot small text-secondary"><i class="icon-shield-question" aria-hidden="true"></i> {{ actions.approval }} ticket{{ actions.approval|pluralize }} raised by {{ actions.vendor }} {{ actions.approval|pluralize:"is,are" }} waiting for approval by {{ ORG_NAME }} - no action needed from you.</div>{% endif %}
+</section>

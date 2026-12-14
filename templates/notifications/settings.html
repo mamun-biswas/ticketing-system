@@ -1,0 +1,49 @@
+{% extends "layout/base.html" %}
+{% block title %}Notification settings{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'notifications:list' %}">Notifications</a></li>
+  <li><span aria-current="page">Settings</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Notification settings</h1><p class="tv-page-sub">In-app notifications (the bell) are always on. Choose which ones are also sent by email.</p></div>
+</div>
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>{% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+      {% if not request.user.email %}
+      <div class="tv-callout tv-callout-warn m-4 mb-0" role="status"><i class="icon-mail-x" aria-hidden="true"></i><span>Your account has no email address, so no emails can be sent. <a href="{% url 'accounts:profile' %}">Add one in your profile</a>.</span></div>
+      {% endif %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Email</legend>
+        {% if request.user.email %}<p class="tv-form-section-hint">Emails go to <strong>{{ request.user.email }}</strong>.</p>{% endif %}
+        {% include "components/form_field.html" with field=form.email_enabled %}
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Email me about</legend>
+        <p class="tv-form-section-hint">Only applies while email notifications are switched on above.</p>
+        <div class="tv-switch-list">
+          {% for field in form %}{% if field.name != "email_enabled" %}{% include "components/form_field.html" with field=field %}{% endif %}{% endfor %}
+        </div>
+      </fieldset>
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% url 'notifications:list' %}">Back</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Save settings</button>
+      </div>
+    </form>
+  </div>
+  <aside class="col-xl-4" aria-label="About notification emails">
+    <div class="tv-card tv-tips">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-shield-check" aria-hidden="true"></i> What emails contain</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-ticket" aria-hidden="true"></i><span>The ticket or incident number, its title and a link.</span></li>
+        <li><i class="icon-eye-off" aria-hidden="true"></i><span><b>Never</b> comment text, descriptions or resolutions; open the link to read them after signing in.</span></li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}

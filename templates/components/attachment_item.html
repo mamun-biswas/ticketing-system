@@ -1,0 +1,20 @@
+{% load ticket_tags %}{% comment %}One stored file (ticket or knowledge-article attachment): type icon, name (opens the preview), size, Preview and
+Download, and - when `remove_url` is given - a Remove button (POST, confirmed). Needs `a` (original_name, size),
+`preview_url` and `download_url`. Every allowed file type has a preview; without JavaScript the links open in a new tab.{% endcomment %}
+{% with kind=a|preview_kind %}
+<span class="tv-file">
+  <i class="{{ a|attachment_icon }}" aria-hidden="true"></i>
+  {% if kind %}<a class="tv-file-name" href="{{ preview_url }}" target="_blank" rel="noopener"
+     data-preview="{{ kind }}" data-preview-name="{{ a.original_name }}" data-preview-download="{{ download_url }}"
+     title="Preview {{ a.original_name }}">{{ a.original_name }}</a>
+  {% else %}<span class="tv-file-name" title="{{ a.original_name }}">{{ a.original_name }}</span>{% endif %}
+  <span class="tv-file-size">{{ a.size|filesizeformat }}</span>
+  {% if kind %}<a class="tv-file-act" href="{{ preview_url }}" target="_blank" rel="noopener"
+     data-preview="{{ kind }}" data-preview-name="{{ a.original_name }}" data-preview-download="{{ download_url }}"
+     aria-label="Preview {{ a.original_name }}" title="Preview"><i class="icon-eye" aria-hidden="true"></i></a>{% endif %}
+  <a class="tv-file-act" href="{{ download_url }}" aria-label="Download {{ a.original_name }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+  {% if remove_url %}<form method="post" action="{{ remove_url }}" class="d-inline-flex" data-confirm="“{{ a.original_name }}” will no longer be shown with the article. The file is kept in the records." data-confirm-title="Remove this file?" data-confirm-tone="danger" data-confirm-ok="Remove">{% csrf_token %}
+    {% if remove_next %}<input type="hidden" name="next" value="{{ remove_next }}">{% endif %}
+    <button class="tv-file-act tv-file-remove" type="submit" aria-label="Remove {{ a.original_name }}" title="Remove"><i class="icon-x" aria-hidden="true"></i></button></form>{% endif %}
+</span>
+{% endwith %}

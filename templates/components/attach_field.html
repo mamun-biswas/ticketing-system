@@ -1,0 +1,13 @@
+{% comment %}Several-file picker with drop zone, pasted screenshots and a removable list (static/js/attachments.js). Needs `field`
+   (a MultipleFileField with data-attach), `attach_max_files` and `attach_max_mb` in the context. Used by the new-ticket and article forms.{% endcomment %}
+        <div class="mb-4">
+          <label class="visually-hidden" for="{{ field.id_for_label }}">Attachments</label>
+          <div class="tv-dropzone{% if field.errors %} is-invalid{% endif %}" data-dropzone>
+            {{ field }}
+            <span class="tv-dropzone-icon" aria-hidden="true"><i class="icon-upload"></i></span>
+            <span class="tv-dropzone-text"><strong>Choose files</strong> <span class="tv-dropzone-or"><span class="tv-hint-fine">drag them here, or paste a screenshot (Ctrl+V)</span><span class="tv-hint-touch">photos or documents</span></span>
+              <span class="tv-dropzone-hint">PDF, Word, Excel, PowerPoint, PNG/JPG, TXT or CSV - up to {{ attach_max_files }} files, {{ attach_max_mb }} MB each</span></span>
+          </div>
+          {% include "tickets/_attach_list.html" %}
+          {% if field.errors %}<div class="tv-field-error" id="{{ field.auto_id }}_error">{% for e in field.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+        </div>

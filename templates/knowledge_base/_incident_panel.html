@@ -1,0 +1,20 @@
+{% load kb_tags %}{% if allowed %}
+<section class="tv-card mb-4" aria-labelledby="incidentKbTitle">
+  <div class="tv-card-header d-flex justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="incidentKbTitle">Knowledge base</h2>
+    {% if can_create %}<a class="btn btn-sm btn-outline-primary" href="{% url 'kb:article_create' %}?incident={{ incident.pk }}"><i class="icon-square-pen" aria-hidden="true"></i> Write article</a>{% endif %}
+  </div>
+  {% if articles %}
+  <ul class="tv-linklist">
+    {% for a in articles %}
+    <li>
+      <span class="tv-article-type tv-article-type-sm tv-kb-{{ a.article_type }}" aria-hidden="true"><i class="{{ a.article_type|kb_type_icon }}"></i></span>
+      <div class="min-w-0"><a class="tv-row-link" href="{% url 'kb:article_detail' a.pk %}">{{ a.title }}</a><div class="tv-cell-sub">{{ a.get_status_display }}</div></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="tv-card-body small text-secondary">No article has been written from this incident yet.</div>
+  {% endif %}
+</section>
+{% endif %}

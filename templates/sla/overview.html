@@ -1,0 +1,96 @@
+{% extends "layout/base.html" %}
+{% load sla_tags shell_tags %}
+{% block title %}SLA overview{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">SLA overview</h1>
+    <p class="tv-page-sub">Service levels of the unresolved tickets you can see, counted in the working time of each policy's calendar.{% if computed_at %} <span class="tv-num">Figures from {{ computed_at|time:"H:i" }}</span> (kept for up to a minute; <i>Run SLA check now</i> refreshes them).{% endif %}</p>
+  </div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'sla:policy_list' %}"><i class="icon-gauge" aria-hidden="true"></i> Policies</a>
+    {% if perms.sla.view_slacalendar %}<a class="btn btn-ghost" href="{% url 'sla:calendar_list' %}"><i class="icon-calendar-range" aria-hidden="true"></i> Calendars</a>{% endif %}
+    {% if can_run %}<form method="post" action="{% url 'sla:run_check' %}" data-loading>{% csrf_token %}<button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span><i class="icon-refresh-cw" aria-hidden="true"></i> Run SLA check now</button></form>{% endif %}
+  </div>
+</div>
+
+{% if check_job.is_stale %}
+<div class="tv-callout tv-callout-warn mb-4" role="status">
+  <i class="icon-alarm-clock-off" aria-hidden="true"></i>
+  <span><b>Automatic SLA checks are not running.</b>
+    {% if check_job.last_ok %}Last scheduled check: {{ check_job.last_ok.started_at|date:"d M Y H:i" }}.{% else %}No scheduled check has run yet.{% endif %}
+    Breach and escalation alerts are late until the job runner is running. Start the system with <code>run.bat</code>
+    (or <code>run_production.bat</code>) - it opens a minimised <i>scheduled jobs</i> window that must stay open - or run
+    <code>python manage.py run_jobs</code>, or register the jobs once with <code>scripts\register_tasks.bat</code>.
+    {% if check_job.last_run and check_job.last_run.status == "failed" %}The last check failed: {{ check_job.last_run.message|truncatechars:160 }}{% endif %}</span>
+</div>
+{% endif %}
+
+<section class="tv-card tv-kpis mb-4" aria-label="Unresolved tickets by SLA state">
+  {% for key, label, count in kpis %}
+  <div class="tv-kpi tv-sla-kpi tv-sla-{{ key }}{% if key == 'breached' and count %} is-hot{% endif %}">
+    <span class="tv-stat-icon"><i class="{% if key == 'breached' %}icon-alarm-clock-off{% elif key == 'at_risk' %}icon-hourglass{% elif key == 'paused' %}icon-circle-pause{% else %}icon-circle-check{% endif %}" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">{{ label }}</span>
+    <span class="tv-kpi-value tv-num">{{ count }}</span>
+    <span class="tv-kpi-note">{% if key == 'breached' %}target already missed{% elif key == 'at_risk' %}close to the target{% elif key == 'paused' %}waiting, clock stopped{% else %}within target{% endif %}</span>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="tv-card mb-4" aria-labelledby="attentionTitle">
+  <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="attentionTitle">Needs attention <span class="tv-count-inline">{{ attention_total }}</span></h2>
+    <span class="small text-secondary">Breached or at risk{% if attention_total > attention|length %}, showing the first {{ attention|length }}{% endif %}</span>
+  </div>
+  {% if attention %}
+  <div class="table-responsive">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Tickets that are breached or at risk</caption>
+      <thead><tr><th scope="col">Ticket</th><th scope="col">Priority</th><th scope="col" class="d-none d-lg-table-cell">Assignee</th><th scope="col">First response</th><th scope="col">Resolution</th></tr></thead>
+      <tbody>
+      {% for sla, status, state in attention %}<tr>
+        <td class="tv-col-main">
+          <div class="tv-ref">{{ sla.ticket.number }}</div>
+          <a class="tv-row-link" href="{% url 'tickets:ticket_detail' sla.ticket_id %}">{{ sla.ticket.title|truncatechars:70 }}</a>
+        </td>
+        <td><span class="tv-prio tv-prio-{{ sla.ticket.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ sla.ticket.get_priority_display }}</span></td>
+        <td class="d-none d-lg-table-cell text-nowrap">{% if sla.ticket.assignee %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ sla.ticket.assignee|initials }}</span><span class="small">{{ sla.ticket.assignee.display_name }}{% if sla.ticket.assignee.vendor_id %}<span class="tv-cell-sub d-block">{{ sla.ticket.assignee.vendor.name }}</span>{% endif %}</span></span>{% else %}<span class="small text-secondary">Unassigned</span>{% endif %}</td>
+        {% for m in status.metrics %}<td class="text-nowrap"><span class="visually-hidden">{% if m.kind == 'response' %}First response{% else %}Resolution{% endif %}: </span>{% include "sla/_state_badge.html" with state=m.state %}
+          <div class="tv-cell-sub tv-num">{% if m.completed_at %}done{% elif m.due_at %}due {{ m.due_at|date:"d M H:i" }}{% else %}paused{% endif %}</div></td>{% endfor %}
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-circle-check" message="Nothing is breached or at risk." hint="Tickets appear here when they use most of their time or miss a target." %}
+  {% endif %}
+</section>
+
+<section class="tv-card" aria-labelledby="complianceTitle">
+  <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="complianceTitle">Compliance</h2>
+    <nav class="tv-segmented" aria-label="Period">
+      {% for n in day_options %}<a href="?days={{ n }}"{% if days == n %} class="active" aria-current="page"{% endif %}>{{ n }} days</a>{% endfor %}
+    </nav>
+  </div>
+  <div class="table-responsive">
+    <table class="table tv-table align-middle mb-0">
+      <caption class="visually-hidden">Targets kept by priority in the last {{ days }} days</caption>
+      <thead><tr><th scope="col">Priority</th><th scope="col" class="text-end">Answered</th><th scope="col" class="tv-col-meter">Response target kept</th><th scope="col" class="text-end">Resolved</th><th scope="col" class="tv-col-meter">Resolution target kept</th></tr></thead>
+      <tbody>
+      {% for row in compliance %}<tr>
+        <th scope="row" class="fw-medium">{{ row.label }}</th>
+        <td class="text-end tv-num">{{ row.responded }}</td>
+        <td>{% include "sla/_pct_meter.html" with pct=row.response_pct what="Response target kept" %}</td>
+        <td class="text-end tv-num">{{ row.resolved }}</td>
+        <td>{% include "sla/_pct_meter.html" with pct=row.resolution_pct what="Resolution target kept" %}</td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="tv-card-foot small text-secondary">
+    Tickets answered or resolved in the last {{ days }} days.
+    {% if perms.reports.view_sla_reports %}<a href="{% url 'reports:detail' 'sla' %}">Open the SLA report</a> for details and export.{% endif %}
+  </div>
+</section>
+{% endblock %}

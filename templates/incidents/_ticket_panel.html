@@ -1,0 +1,32 @@
+{% load incident_tags %}{% if allowed %}
+<section class="tv-card mb-4" aria-labelledby="ticketIncidentsTitle">
+  <div class="tv-card-header d-flex justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="ticketIncidentsTitle">Incidents</h2>
+    {% if can_declare %}<a class="btn btn-sm btn-outline-danger" href="{% url 'incidents:incident_create' %}?ticket={{ ticket.pk }}"><i class="icon-octagon-alert" aria-hidden="true"></i> Declare</a>{% endif %}
+  </div>
+  {% if linked %}
+  <ul class="tv-linklist">
+    {% for i in linked %}
+    <li>
+      <div class="min-w-0">
+        <a class="tv-row-link" href="{% url 'incidents:incident_detail' i.pk %}"><span class="tv-ref me-1">{{ i.number }}</span>{{ i.title|truncatechars:60 }}</a>
+        <div class="d-flex flex-wrap gap-2 mt-1">
+          {% include "incidents/_badges.html" with kind="severity" value=i.severity label=i.get_severity_display %}
+          {% include "incidents/_badges.html" with kind="status" value=i.status label=i.get_status_display %}
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="tv-card-body small text-secondary">This ticket is not linked to any incident.</div>
+  {% endif %}
+  {% if can_link %}
+  <form method="post" action="{% url 'incidents:ticket_link_incident' ticket.pk %}" class="tv-inline-form">{% csrf_token %}
+    <label class="visually-hidden" for="linkIncidentSelect">Incident to link</label>
+    <select name="incident" id="linkIncidentSelect" class="form-select form-select-sm tv-inline-select">{% for i in choices %}<option value="{{ i.pk }}">{{ i.number }} – {{ i.title|truncatechars:30 }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-outline-primary text-nowrap" type="submit">Link</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

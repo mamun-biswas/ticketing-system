@@ -1,0 +1,114 @@
+{% extends "layout/base.html" %}
+{% load incident_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'incidents:incident_list' %}">Incidents</a></li>
+  {% if incident %}<li><a href="{% url 'incidents:incident_detail' incident.pk %}">{{ incident.number }}</a></li>
+  <li><span aria-current="page">{% if mode == "document" %}Documentation{% else %}Edit{% endif %}</span></li>
+  {% else %}<li><span aria-current="page">Declare incident</span></li>{% endif %}
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if mode == "create" %}Declare an incident{% elif mode == "edit" %}Edit incident{% elif mode == "document" %}Resolution documentation{% else %}{{ title }}{% endif %}</h1>
+    <p class="tv-page-sub">
+      {% if mode == "create" %}Use an incident for a service problem that affects many people. Link the tickets users raised about it.
+      {% elif mode == "edit" %}{{ incident.number }}: change the description, severity or timing. Status and ownership are changed on the incident page.
+      {% elif mode == "document" %}{{ incident.number }}: record what was done, why it happened and how to prevent it.{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      {% if mode == "document" %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Resolution</legend>
+        <p class="tv-form-section-hint">Resolving needs notes on what was done. Closing a SEV1 or SEV2 incident also needs the root cause.</p>
+        {% for field in form %}{% include "components/form_field.html" with field=field %}{% endfor %}
+      </fieldset>
+      {% else %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">What is happening?</legend>
+        <p class="tv-form-section-hint">Describe the symptoms people see. Keep the title short; it appears in alerts and reports.</p>
+        {% include "components/form_field.html" with field=form.title %}
+        {% include "components/form_field.html" with field=form.description %}
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Severity</legend>
+        <p class="tv-form-section-hint">How bad is it right now? You can change it later as you learn more.</p>
+        <div class="tv-sev-picker{% if form.severity.errors %} is-invalid{% endif %}" role="radiogroup" aria-label="Severity"{% if form.severity.errors %} aria-describedby="{{ form.severity.auto_id }}_error"{% endif %}>
+          {% for value, label in form.severity.field.choices %}{% if value %}
+          <label class="tv-sev-option tv-sev-{{ value }}">
+            <input type="radio" name="{{ form.severity.html_name }}" value="{{ value }}"{% if form.severity.value == value %} checked{% endif %} required>
+            <span class="tv-sev-option-icon" aria-hidden="true"><i class="{{ value|severity_icon }}"></i></span>
+            <span class="tv-sev-option-text"><strong>{{ label|sev_code }} {{ label|sev_name }}</strong>
+              <span>{% if value == "sev1" %}Complete outage or data loss of a business-critical service.{% elif value == "sev2" %}Major degradation, many users affected, no practical workaround.{% elif value == "sev3" %}Partial degradation, or a workaround exists.{% else %}Minor issue with little impact.{% endif %}</span></span>
+          </label>
+          {% endif %}{% endfor %}
+        </div>
+        {% if form.severity.errors %}<div class="tv-field-error" id="{{ form.severity.auto_id }}_error">{% for e in form.severity.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Scope and timing</legend>
+        <p class="tv-form-section-hint">Which service is affected, who feels it, and since when.</p>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.affected_service %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.started_at %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.impact %}
+      </fieldset>
+
+      {% if form.owner or form.vendor or form.tickets_text %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Response <span class="tv-optional">Optional</span></legend>
+        <p class="tv-form-section-hint">Who leads the response, which vendor is involved and which tickets belong to it.</p>
+        <div class="row g-3">
+          {% if form.owner %}<div class="col-md-6">{% include "components/form_field.html" with field=form.owner %}</div>{% endif %}
+          {% if form.vendor %}<div class="col-md-6">{% include "components/form_field.html" with field=form.vendor %}</div>{% endif %}
+        </div>
+        {% if form.tickets_text %}{% include "components/form_field.html" with field=form.tickets_text %}{% endif %}
+      </fieldset>
+      {% endif %}
+      {% endif %}
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+        <button class="btn {% if mode == 'create' %}btn-danger{% else %}btn-primary{% endif %}" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span>
+          {% if mode == "create" %}Declare incident{% elif mode == "document" %}Save documentation{% else %}Save changes{% endif %}</button>
+      </div>
+    </form>
+  </div>
+
+  <aside class="col-xl-4" aria-label="Help">
+    <div class="tv-card tv-tips">
+      {% if mode == "document" %}
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Writing a useful record</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-wrench" aria-hidden="true"></i><span><b>What was done.</b> The fix or workaround, in the order it was applied.</span></li>
+        <li><i class="icon-search" aria-hidden="true"></i><span><b>Root cause.</b> The underlying reason, not the symptom.</span></li>
+        <li><i class="icon-shield-check" aria-hidden="true"></i><span><b>Prevention.</b> Follow-up actions with an owner, so it does not happen again.</span></li>
+      </ul>
+      {% else %}
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Before you declare</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-search" aria-hidden="true"></i><span><b>Check open incidents.</b> If one already covers this, link your tickets to it instead.</span></li>
+        <li><i class="icon-users" aria-hidden="true"></i><span><b>Describe the impact.</b> Which sites, teams or customers are affected, and how badly.</span></li>
+        <li><i class="icon-clock" aria-hidden="true"></i><span><b>Started at</b> is when the problem began, which may be earlier than the first report.</span></li>
+        <li><i class="icon-message-square-text" aria-hidden="true"></i><span><b>Post updates</b> on the incident page as you learn more.</span></li>
+      </ul>
+      {% if mode == "create" %}<div class="tv-card-foot"><a href="{% url 'incidents:incident_list' %}?scope=active"><i class="icon-siren" aria-hidden="true"></i> View active incidents</a></div>{% endif %}
+      {% endif %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

@@ -1,0 +1,92 @@
+{% extends "layout/base.html" %}
+{% load sla_tags %}
+{% block title %}{{ policy.name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'sla:policy_list' %}">SLA policies</a></li>
+  <li><span aria-current="page">{{ policy.name }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="min-w-0">
+    <h1 class="tv-page-title">{{ policy.name }}</h1>
+    <div class="tv-ticket-meta">
+      {% if policy.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}
+      <span class="tv-prio tv-prio-{{ policy.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ policy.get_priority_display }} priority</span>
+    </div>
+    {% if policy.description %}<p class="tv-page-sub mt-2">{{ policy.description }}</p>{% endif %}
+  </div>
+  {% if perms.sla.change_slapolicy %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'sla:policy_update' policy.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit policy</a></div>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <div class="tv-target-pair mb-4">
+      <div class="tv-card tv-target">
+        <span class="tv-stat-icon"><i class="icon-message-circle-reply" aria-hidden="true"></i></span>
+        <div><div class="tv-target-label">First response within</div><div class="tv-target-value tv-num">{{ response_human }}</div></div>
+      </div>
+      <div class="tv-card tv-target tv-stat-ok">
+        <span class="tv-stat-icon"><i class="icon-circle-check-big" aria-hidden="true"></i></span>
+        <div><div class="tv-target-label">Resolution within</div><div class="tv-target-value tv-num">{{ resolution_human }}</div></div>
+      </div>
+    </div>
+
+    <section class="tv-card" aria-labelledby="rulesTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="rulesTitle">Escalation rules <span class="tv-count-inline">{{ rules|length }}</span></h2>
+        {% if perms.sla.add_escalationrule %}<a class="btn btn-sm btn-outline-primary" href="{% url 'sla:rule_create' policy.pk %}"><i class="icon-plus" aria-hidden="true"></i> Add rule</a>{% endif %}
+      </div>
+      {% if rules %}
+      <div class="table-responsive">
+        <table class="table tv-table tv-table-stack align-middle mb-0">
+          <caption class="visually-hidden">Escalation rules of {{ policy.name }}</caption>
+          <thead><tr><th scope="col">Target</th><th scope="col">Level</th><th scope="col">Fires at</th><th scope="col">Notifies</th><th scope="col" class="d-none d-xl-table-cell">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+          {% for r in rules %}<tr class="{% if not r.is_active %}tv-row-muted{% endif %}">
+            <td class="tv-col-main fw-medium">{{ r.get_metric_display }}{% if not r.is_active %} <span class="tv-badge tv-badge-inactive d-xl-none">Inactive</span>{% endif %}</td>
+            <td class="tv-num"><span class="visually-hidden">Level </span>L{{ r.level }}</td>
+            <td class="text-nowrap"><span class="tv-num">{{ r.at_percent }}%</span>
+              {% if r.at_percent >= 100 %}<span class="tv-badge tv-badge-danger"><i class="icon-alarm-clock-off" aria-hidden="true"></i> breach</span>{% else %}<span class="tv-badge tv-badge-warning"><i class="icon-hourglass" aria-hidden="true"></i> warning</span>{% endif %}</td>
+            <td class="tv-col-notify"><div class="tv-chips-static">
+              {% if r.notify_assignee %}<span class="tv-tag">Assignee</span>{% endif %}
+              {% if r.notify_managers %}<span class="tv-tag">Managers</span>{% endif %}
+              {% if r.notify_vendor %}<span class="tv-tag">Vendor users</span>{% endif %}
+              {% if r.notify_user %}<span class="tv-tag">{{ r.notify_user.display_name }}</span>{% endif %}
+            </div></td>
+            <td class="d-none d-xl-table-cell">{% if r.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+            <td class="text-end tv-col-actions">{% if perms.sla.change_escalationrule %}
+              <div class="dropdown">
+                <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for level {{ r.level }} {{ r.get_metric_display }} rule"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                  <li><a class="dropdown-item" href="{% url 'sla:rule_update' r.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+                  <li><form method="post" action="{% url 'sla:rule_toggle' r.pk %}" data-confirm="{% if r.is_active %}Deactivate this rule?{% else %}Activate this rule?{% endif %}" {% if r.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Activate"{% endif %}>{% csrf_token %}
+                    <button class="dropdown-item{% if r.is_active %} text-danger{% endif %}" type="submit">{% if r.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+                </ul>
+              </div>{% endif %}
+            </td>
+          </tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-bell-off" message="No escalation rules" hint="Nobody is alerted when this policy is at risk or breached. Add a rule at, for example, 75% (warning) and 100% (breach)." %}
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="col-xl-4" aria-label="Policy details">
+    <section class="tv-card" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">How the clock runs</h2></div>
+      <dl class="tv-props">
+        <dt>Applies to</dt><dd>{{ policy.get_priority_display }} tickets</dd>
+        <dt>Counted in</dt><dd>{% if policy.calendar %}{% if perms.sla.view_slacalendar %}<a href="{% url 'sla:calendar_detail' policy.calendar_id %}">{{ policy.calendar.name }}</a>{% else %}{{ policy.calendar.name }}{% endif %}{% else %}24x7 (every hour counts){% endif %}</dd>
+        <dt>Paused while</dt><dd>{% if policy.pause_while_pending %}ticket is Pending, Resolved or Closed{% else %}ticket is Resolved or Closed{% endif %}</dd>
+        <dt>Updated</dt><dd class="tv-num">{{ policy.updated_at|date:"d M Y, H:i" }}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

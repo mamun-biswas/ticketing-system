@@ -1,0 +1,115 @@
+{% extends "layout/base.html" %}
+{% load kb_tags %}
+{% block title %}Knowledge base{% endblock %}
+{% block content %}
+<section class="tv-kb-hero mb-4" aria-labelledby="kbTitle">
+  <div class="tv-kb-hero-text">
+    <h1 class="tv-page-title" id="kbTitle">Knowledge base</h1>
+    <p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> article{{ paginator.count|pluralize }}{% if query %} matching “{{ query }}”{% elif has_filters %} in this view{% endif %}. Answers, fixes and how-tos written by the support team.</p>
+  </div>
+  <form method="get" class="tv-kb-search" role="search" data-loading="#articleResults">
+    {% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+    {% if filter_form.category.value %}<input type="hidden" name="category" value="{{ filter_form.category.value }}">{% endif %}
+    {% if filter_form.article_type.value %}<input type="hidden" name="article_type" value="{{ filter_form.article_type.value }}">{% endif %}
+    {% if filter_form.tag.value %}<input type="hidden" name="tag" value="{{ filter_form.tag.value }}">{% endif %}
+    {% if filter_form.status and filter_form.status.value %}<input type="hidden" name="status" value="{{ filter_form.status.value }}">{% endif %}
+    <i class="icon-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search articles</label>{{ filter_form.q }}
+    <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Search</button>
+  </form>
+  {% if perms.knowledge_base.add_kbarticle %}<a class="btn btn-outline-primary tv-kb-write" href="{% url 'kb:article_create' %}"><i class="icon-square-pen" aria-hidden="true"></i> Write article</a>{% endif %}
+</section>
+
+{% if review_count %}
+<div class="tv-callout tv-callout-warn mb-4" role="status">
+  <i class="icon-hourglass" aria-hidden="true"></i>
+  <span><b>{{ review_count }} article{{ review_count|pluralize }}</b> waiting for review.</span>
+  <a class="btn btn-sm btn-outline-secondary ms-auto" href="?scope=review">Review now</a>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-xl-9 col-lg-8 min-w-0">
+    <div class="tv-card" id="articleResults">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+        <nav class="tv-segmented" aria-label="Quick views">
+          {% for key, label, url in scope_links %}<a href="{{ url }}" class="{% if scope == key %}active{% endif %}"{% if scope == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+        </nav>
+        {% if not query %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-ghost dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="icon-arrow-up-down" aria-hidden="true"></i> {% for key, label, url in sort_links %}{% if key == sort %}{{ label }}{% endif %}{% endfor %}</button>
+          <ul class="dropdown-menu dropdown-menu-end">{% for key, label, url in sort_links %}<li><a class="dropdown-item{% if key == sort %} active{% endif %}" href="{{ url }}"{% if key == sort %} aria-current="true"{% endif %}>{{ label }}</a></li>{% endfor %}</ul>
+        </div>
+        {% else %}<span class="small text-secondary">Sorted by relevance</span>{% endif %}
+      </div>
+
+      <form method="get" class="tv-filterbar" aria-label="Filter articles">
+        {% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+        {% if filter_form.q.value %}<input type="hidden" name="q" value="{{ filter_form.q.value }}">{% endif %}
+        {% if sort != "relevance" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+        <label class="visually-hidden" for="{{ filter_form.category.id_for_label }}">Category</label>{{ filter_form.category }}
+        <label class="visually-hidden" for="{{ filter_form.article_type.id_for_label }}">Type</label>{{ filter_form.article_type }}
+        {% if filter_form.status %}<label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">Status</label>{{ filter_form.status }}{% endif %}
+        <label class="visually-hidden" for="{{ filter_form.tag.id_for_label }}">Tag</label>{{ filter_form.tag }}
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Apply</button>
+      </form>
+
+      {% url 'kb:article_list' as clear_url %}
+      {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+
+      {% if articles %}
+      <ul class="tv-article-list">
+        {% for a in articles %}
+        <li>
+          <span class="tv-article-type tv-kb-{{ a.article_type }}" aria-hidden="true"><i class="{{ a.article_type|kb_type_icon }}"></i></span>
+          <div class="min-w-0 flex-grow-1">
+            <a class="tv-article-title" href="{% url 'kb:article_detail' a.pk %}">{{ a.title }}</a>
+            {% if a.summary %}<p class="tv-article-summary">{{ a.summary }}</p>{% endif %}
+            <div class="tv-article-meta">
+              <span>{{ a.get_article_type_display }}</span>
+              <span>{{ a.category }}</span>
+              {% if a.status != "published" %}{% include "knowledge_base/_badges.html" with kind="status" value=a.status label=a.get_status_display %}{% endif %}
+              {% if a.audience == "staff" %}<span class="tv-badge tv-badge-inactive"><i class="icon-lock" aria-hidden="true"></i> Staff only</span>{% endif %}
+              {% if a.review_by and a.review_by < today and a.status == "published" %}<span class="tv-badge tv-badge-warning"><i class="icon-triangle-alert" aria-hidden="true"></i> Review due</span>{% endif %}
+            </div>
+          </div>
+          <div class="tv-article-stats">
+            <span title="Views"><i class="icon-eye" aria-hidden="true"></i><span class="visually-hidden">Views:</span> <span class="tv-num">{{ a.view_count }}</span></span>
+            {% if a.attachment_count %}<span title="{{ a.attachment_count }} attached file{{ a.attachment_count|pluralize }}"><i class="icon-paperclip" aria-hidden="true"></i><span class="visually-hidden">Attachments:</span> <span class="tv-num">{{ a.attachment_count }}</span></span>{% endif %}
+            {% helpful_pct a.helpful_yes a.helpful_no as pct %}{% if pct != "" %}<span title="{{ a.helpful_yes }} of {{ a.helpful_yes|add:a.helpful_no }} found it helpful"><i class="icon-thumbs-up" aria-hidden="true"></i><span class="visually-hidden">Helpful:</span> <span class="tv-num">{{ pct }}%</span></span>{% endif %}
+            <span class="tv-num">{{ a.updated_at|date:"d M Y" }}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% include "components/table_foot.html" with noun="article" %}
+      {% elif has_filters %}
+        {% include "components/empty_state.html" with icon="icon-search-x" message="No articles found." hint="Try other words, a broader category, or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+      {% else %}
+        {% if perms.knowledge_base.add_kbarticle %}{% url 'kb:article_create' as new_url %}{% endif %}
+        {% include "components/empty_state.html" with icon="icon-book-open-text" message="No articles found." hint="Write down a fix the first time you solve it; the next person will find it here." action_url=new_url action_label="Write article" action_icon="icon-square-pen" %}
+      {% endif %}
+    </div>
+  </div>
+
+  <aside class="col-xl-3 col-lg-4" aria-label="Browse">
+    <section class="tv-card mb-4" aria-labelledby="catTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0" id="catTitle">Categories</h2>
+        {% if perms.knowledge_base.view_kbcategory %}<a class="btn btn-sm btn-ghost" href="{% url 'kb:category_list' %}" aria-label="Manage categories" title="Manage categories"><i class="icon-settings-2" aria-hidden="true"></i></a>{% endif %}</div>
+      <ul class="tv-catnav">
+        {% for top, total, children in categories %}
+        <li><a href="?category={{ top.pk }}" class="{% if active_category_id == top.pk %}active{% endif %}"{% if active_category_id == top.pk %} aria-current="true"{% endif %}><span>{{ top.name }}</span><span class="tv-num">{{ total }}</span></a>
+          {% if children %}<ul>{% for child, n in children %}<li><a href="?category={{ child.pk }}" class="{% if active_category_id == child.pk %}active{% endif %}"{% if active_category_id == child.pk %} aria-current="true"{% endif %}><span>{{ child.name }}</span><span class="tv-num">{{ n }}</span></a></li>{% endfor %}</ul>{% endif %}
+        </li>
+        {% empty %}<li class="px-3 py-2 small text-secondary">No categories yet.</li>{% endfor %}
+      </ul>
+    </section>
+    {% if tags %}
+    <section class="tv-card" aria-labelledby="tagTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="tagTitle">Popular tags</h2></div>
+      <div class="tv-card-body tv-chips-static">{% for tag, n in tags %}<a class="tv-tag tv-tag-link" href="?tag={{ tag|urlencode }}">{{ tag }} <span class="text-secondary tv-num">{{ n }}</span></a>{% endfor %}</div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

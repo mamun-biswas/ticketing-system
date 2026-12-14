@@ -1,0 +1,8 @@
+{% load vendor_tags %}<div class="tv-period">
+  <span class="small tv-num">{{ c.start_date|date:"d M Y" }} – {{ c.end_date|date:"d M Y" }}</span>
+  {% if c.effective_status == "active" %}{% with pct=c|contract_progress %}
+  <div class="tv-meter tv-meter-{% if c.is_expiring_soon %}warning{% else %}primary{% endif %}" role="progressbar" aria-label="Contract period passed" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ pct }}%"></span></div>
+  {% endwith %}{% endif %}
+  {% if c.is_expiring_soon %}<span class="tv-cell-sub tv-warn-text"><i class="icon-hourglass" aria-hidden="true"></i> Ends in {{ c.days_to_expiry }} day{{ c.days_to_expiry|pluralize }}</span>
+  {% elif c.effective_status == "expired" %}<span class="tv-cell-sub tv-danger-text">Ended {{ c.end_date|timesince }} ago</span>{% endif %}
+</div>

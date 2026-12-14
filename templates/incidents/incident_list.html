@@ -1,0 +1,104 @@
+{% extends "layout/base.html" %}
+{% load incident_tags shell_tags %}
+{% block title %}Incidents{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">Incidents</h1>
+    <p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> incident{{ paginator.count|pluralize }}{% if has_filters %} match the current view{% endif %}</p>
+  </div>
+  <div class="tv-page-actions">
+    {% if perms.incidents.add_incident %}<a class="btn btn-danger" href="{% url 'incidents:incident_create' %}"><i class="icon-octagon-alert" aria-hidden="true"></i> Declare incident</a>{% endif %}
+  </div>
+</div>
+
+<section class="tv-card tv-kpis tv-sev-strip mb-4" aria-label="Active incidents by severity">
+  {% for label, count, value in active_counts %}
+  <a class="tv-kpi tv-sev-kpi tv-sev-{{ value }}{% if count and value == "sev1" or count and value == "sev2" %} is-hot{% endif %}" href="?scope=active&amp;severity={{ value }}" title="Show active {{ label }} incidents">
+    <span class="tv-stat-icon"><i class="{{ value|severity_icon }}" aria-hidden="true"></i></span>
+    <span class="tv-kpi-label">{{ label|sev_code }} <span class="text-secondary">{{ label|sev_name }}</span></span>
+    <span class="tv-kpi-value tv-num">{{ count }}</span>
+    <span class="tv-kpi-note">active</span>
+  </a>
+  {% endfor %}
+</section>
+
+<div class="tv-card" id="incidentResults">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+    <nav class="tv-segmented" aria-label="Quick views">
+      {% for key, label, url in scope_links %}<a href="{{ url }}" class="{% if scope == key %}active{% endif %}"{% if scope == key %} aria-current="page"{% endif %} data-loading-link="#incidentTable">{{ label }}</a>{% endfor %}
+    </nav>
+  </div>
+  <form method="get" class="tv-filterbar" data-loading="#incidentTable" aria-label="Filter incidents">
+    <input type="hidden" name="sort" value="{{ sort }}">{% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+    {% if per_page != 20 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search"><i class="icon-search" aria-hidden="true"></i><label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search incidents</label>{{ filter_form.q }}</div>
+    <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#incidentFilterMore" aria-expanded="false" aria-controls="incidentFilterMore">
+      <i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters{% if filter_chips %} <span class="tv-badge tv-badge-planned">{{ filter_chips|length }}</span>{% endif %}</button>
+    <div class="tv-filter-more collapse" id="incidentFilterMore">
+      <label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">Status</label>{{ filter_form.status }}
+      <label class="visually-hidden" for="{{ filter_form.severity.id_for_label }}">Severity</label>{{ filter_form.severity }}
+      <label class="visually-hidden" for="{{ filter_form.owner.id_for_label }}">Owner</label>{{ filter_form.owner }}
+      {% if filter_form.vendor %}<label class="visually-hidden" for="{{ filter_form.vendor.id_for_label }}">Vendor</label>{{ filter_form.vendor }}{% endif %}
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+  </form>
+  {% if filter_chips %}
+  <div class="tv-chips" aria-label="Active filters">
+    <span class="small text-secondary me-1">Filtered by</span>
+    {% for label, value, url in filter_chips %}<span class="tv-chip"><b>{{ label }}:</b> {{ value }}<a href="{{ url }}" aria-label="Remove filter {{ label }}: {{ value }}" title="Remove filter"><i class="icon-x" aria-hidden="true"></i></a></span>{% endfor %}
+    <a class="btn btn-sm btn-ghost ms-auto" href="{% url 'incidents:incident_list' %}{% if scope %}?scope={{ scope }}{% endif %}">Clear all</a>
+  </div>
+  {% endif %}
+
+  <div id="incidentTable">
+  {% if incidents %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Incidents</caption>
+      <thead><tr>
+        {% include "components/sort_th.html" with key="number" label="Incident" url=sort_urls.number sort=sort target="#incidentTable" %}
+        {% include "components/sort_th.html" with key="severity" label="Severity" url=sort_urls.severity sort=sort target="#incidentTable" %}
+        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#incidentTable" %}
+        <th scope="col" class="d-none d-lg-table-cell">Owner</th>
+        <th scope="col" class="d-none d-xl-table-cell">Vendor</th>
+        {% include "components/sort_th.html" with key="started" label="Started" url=sort_urls.started sort=sort cls="d-none d-md-table-cell" target="#incidentTable" %}
+        <th scope="col" class="d-none d-xl-table-cell">Duration</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for i in incidents %}<tr>
+        <td class="tv-col-main">
+          <div class="tv-row-ref"><span class="tv-ref">{{ i.number }}</span>{% if i.affected_service %}<span class="tv-sep" aria-hidden="true">·</span><span class="tv-row-cat">{{ i.affected_service }}</span>{% endif %}</div>
+          <a class="tv-row-link" href="{% url 'incidents:incident_detail' i.pk %}">{{ i.title|truncatechars:80 }}</a>
+          <div class="tv-row-meta d-lg-none"><span class="tv-cell-sub d-inline"><i class="icon-user" aria-hidden="true"></i> {% if i.owner %}<span class="visually-hidden">Owner: </span>{{ i.owner.display_name }}{% else %}No owner{% endif %}</span></div>
+        </td>
+        <td>{% include "incidents/_badges.html" with kind="severity" value=i.severity label=i.get_severity_display %}</td>
+        <td>{% include "incidents/_badges.html" with kind="status" value=i.status label=i.get_status_display %}</td>
+        <td class="d-none d-lg-table-cell text-nowrap">{% if i.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ i.owner|initials }}</span><span class="small">{{ i.owner.display_name }}</span></span>{% else %}<span class="small text-secondary">Unassigned</span>{% endif %}</td>
+        <td class="d-none d-xl-table-cell small text-nowrap">{{ i.vendor.name|or_dash }}</td>
+        <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num">{{ i.started_at|date:"d M Y, H:i" }}</div><div class="tv-cell-sub">{{ i.started_at|ago }}</div></td>
+        <td class="d-none d-xl-table-cell small text-nowrap tv-num">{{ i.duration|human_duration }}{% if i.is_active %} <span class="tv-live-dot" role="img" title="Still running" aria-label="still running"></span>{% endif %}</td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ i.number }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'incidents:incident_detail' i.pk %}"><i class="icon-eye" aria-hidden="true"></i> Open incident</a></li>
+              {% if perms.incidents.change_incident and i.status != "closed" %}<li><a class="dropdown-item" href="{% url 'incidents:incident_edit' i.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit details</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="incident" target="#incidentTable" %}
+  {% elif has_filters %}
+    {% url 'incidents:incident_list' as clear_url %}
+    {% include "components/empty_state.html" with icon="icon-search-x" message="No incidents match your filters." hint="Try a different search or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% else %}
+    {% include "components/empty_state.html" with icon="icon-shield-check" message="No incidents recorded" hint="Declared incidents will appear here." %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

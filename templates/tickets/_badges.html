@@ -1,0 +1,1 @@
+{% load ticket_tags %}{% if kind == "priority" %}<span class="tv-badge tv-badge-{{ value|priority_kind }}">{{ label }}</span>{% else %}<span class="tv-badge tv-badge-dot tv-st-{{ value|status_dot }} tv-badge-{{ value|status_kind }}">{{ label }}</span>{% endif %}

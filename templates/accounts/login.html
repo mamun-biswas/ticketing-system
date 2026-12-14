@@ -1,0 +1,65 @@
+{% extends "layout/core.html" %}
+{% load static %}
+{% block title %}Sign in{% endblock %}
+{% block body %}
+<main class="tv-signin">
+  <button class="tv-icon-btn tv-signin-theme" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme"><i data-theme-icon class="icon-moon" aria-hidden="true"></i></button>
+
+  <div class="tv-stub">
+    <section class="tv-stub-brand" aria-label="About {{ APP_NAME }}">
+      <div class="tv-stub-logo">
+        <img class="tv-seal tv-seal-lg" src="{% static 'img/titas-logo-128.png' %}" alt="{{ ORG_NAME }} logo" width="56" height="56">
+        <div><div class="tv-stub-app">{{ APP_NAME }}</div><div class="tv-stub-org">{{ ORG_NAME }}</div></div>
+      </div>
+      <h2 class="tv-stub-headline">Every issue, every vendor, every fix, on record.</h2>
+      <p class="tv-stub-lede">Raise and track tickets, hold vendors to their service levels and keep the answers in a knowledge base your team owns.</p>
+      <ul class="tv-stub-points">
+        <li><i class="icon-ticket" aria-hidden="true"></i><span>Tickets with service-level clocks</span></li>
+        <li><i class="icon-building-2" aria-hidden="true"></i><span>Vendors, contracts and performance</span></li>
+        <li><i class="icon-book-open-text" aria-hidden="true"></i><span>Knowledge base from resolved tickets</span></li>
+      </ul>
+      <p class="tv-stub-note"><i class="icon-shield-check" aria-hidden="true"></i> For internal use. Every sign-in is recorded.</p>
+    </section>
+
+    <section class="tv-stub-form">
+      <div class="tv-stub-form-inner">
+        <h1 class="tv-signin-title">Sign in</h1>
+        <p class="tv-signin-sub">Use the account your administrator created for you.</p>
+
+        {% if form.errors %}
+        <div class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+          <i class="icon-circle-alert mt-1" aria-hidden="true"></i>
+          <div>{% if form.locked_minutes %}Too many failed sign-in attempts. Wait {{ form.locked_minutes }} minute{{ form.locked_minutes|pluralize }} and try again, or ask an administrator.{% else %}Invalid username or password. Check both and try again.{% endif %}</div>
+        </div>
+        {% endif %}
+
+        <form method="post" novalidate data-loading>
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <div class="mb-3">
+            <label for="{{ form.username.id_for_label }}" class="form-label">Username</label>
+            <div class="tv-input-icon">
+              <i class="icon-user" aria-hidden="true"></i>
+              <input type="text" name="username" id="{{ form.username.id_for_label }}" class="form-control form-control-lg{% if form.errors %} is-invalid{% endif %}"
+                     autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required value="{{ form.username.value|default:'' }}"{% if form.errors %} aria-invalid="true"{% endif %}>
+            </div>
+          </div>
+          <div class="mb-2">
+            <label for="{{ form.password.id_for_label }}" class="form-label">Password</label>
+            <div class="tv-input-icon tv-input-action">
+              <i class="icon-lock" aria-hidden="true"></i>
+              <input type="password" name="password" id="{{ form.password.id_for_label }}" class="form-control form-control-lg{% if form.errors %} is-invalid{% endif %}"
+                     autocomplete="current-password" required aria-describedby="capsHint" data-caps-warning="capsHint"{% if form.errors %} aria-invalid="true"{% endif %}>
+              <button type="button" class="tv-input-btn" data-password-toggle="{{ form.password.id_for_label }}" aria-label="Show password" aria-pressed="false"><i class="icon-eye" aria-hidden="true"></i></button>
+            </div>
+            <div class="tv-caps-hint" id="capsHint" aria-live="polite"></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg w-100 mt-2"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Sign in</button>
+        </form>
+        <p class="tv-signin-help"><i class="icon-key-round" aria-hidden="true"></i> Forgot your password? A system administrator can reset it for you.</p>
+      </div>
+    </section>
+  </div>
+  <p class="tv-signin-foot">{{ APP_NAME }} · {{ ORG_NAME }}</p>
+</main>
+{% endblock %}

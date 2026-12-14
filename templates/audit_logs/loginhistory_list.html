@@ -1,0 +1,62 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% load audit_tags %}
+{% block title %}Login history{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Login history</h1><p class="tv-page-sub">Sign-ins, sign-outs and failed attempts. <span class="tv-num">{{ paginator.count }}</span> event{{ paginator.count|pluralize }}{% if has_filters %} match the filters{% endif %}.</p></div>
+</div>
+{% include "audit_logs/_tabs.html" with active="login" %}
+
+{% if failed_24h %}
+<a class="tv-callout tv-callout-danger mb-3" href="?event=login_failed">
+  <i class="icon-shield-x" aria-hidden="true"></i>
+  <span><b>{{ failed_24h }} failed sign-in{{ failed_24h|pluralize }}</b> in the last 24 hours.</span>
+  <span class="ms-auto small">Show failed attempts</span>
+</a>
+{% endif %}
+
+<div class="tv-card">
+  <form method="get" class="tv-filterbar" data-loading="#loginTable" aria-label="Filter login events">
+    {% if per_page != 25 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search"><i class="icon-search" aria-hidden="true"></i><label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Username</label>{{ filter_form.q }}</div>
+    <label class="visually-hidden" for="{{ filter_form.event.id_for_label }}">Event</label>{{ filter_form.event }}
+    <div class="dropdown">
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+        <i class="icon-calendar" aria-hidden="true"></i> Date{% if filter_form.date_from.value or filter_form.date_to.value %} <span class="tv-badge tv-badge-planned">set</span>{% endif %}
+      </button>
+      <div class="dropdown-menu tv-dropdown-panel">
+        <div class="mb-2"><label class="form-label" for="{{ filter_form.date_from.id_for_label }}">From</label>{{ filter_form.date_from }}</div>
+        <div class="mb-3"><label class="form-label" for="{{ filter_form.date_to.id_for_label }}">To</label>{{ filter_form.date_to }}</div>
+        <button class="btn btn-sm btn-primary w-100" type="submit">Apply</button>
+      </div>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+  </form>
+  {% url 'audit_logs:login_list' as clear_url %}
+  {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+
+  <div id="loginTable">
+  {% if events %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Login events, newest first</caption>
+      <thead><tr><th scope="col">Username</th><th scope="col">Event</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="d-none d-lg-table-cell">IP address</th><th scope="col" class="d-none d-xl-table-cell">Browser</th></tr></thead>
+      <tbody>
+      {% for e in events %}<tr>
+        <td class="tv-col-main"><span class="fw-medium">{{ e.username_attempted|or_dash }}</span><div class="tv-cell-sub d-md-none">{{ e.created_at|date:"d M Y H:i" }}</div></td>
+        <td><span class="tv-badge tv-badge-{{ e.event|login_kind }}"><i class="{{ e.event|login_icon }}" aria-hidden="true"></i> {{ e.get_event_display }}</span></td>
+        <td class="d-none d-md-table-cell text-nowrap small tv-num">{{ e.created_at|date:"d M Y H:i:s" }}</td>
+        <td class="d-none d-lg-table-cell small tv-num">{{ e.ip_address|or_dash }}</td>
+        <td class="d-none d-xl-table-cell small"><span class="tv-truncate" title="{{ e.user_agent }}">{{ e.user_agent|or_dash }}</span></td>
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="event" %}
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-log-in" message="No login events match your filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

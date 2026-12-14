@@ -1,0 +1,11 @@
+{% extends "layout/error_base.html" %}
+{% block title %}Form expired{% endblock %}
+{% block auth_content %}
+  <div class="tv-error">
+    <span class="tv-error-icon tv-tint-warning" aria-hidden="true"><i class="icon-shield-alert"></i></span>
+    <p class="tv-error-code">Error 403</p>
+    <h1 class="tv-error-title">This form has expired</h1>
+    <p class="tv-error-text">For your security the form could not be accepted. This happens when a page was open for a long time, after you signed in again, or when cookies are blocked. Reload the page and submit it again.</p>
+    <div class="tv-error-actions"><a class="btn btn-primary" href="/"><i class="icon-house" aria-hidden="true"></i> Back to dashboard</a></div>
+  </div>
+{% endblock %}

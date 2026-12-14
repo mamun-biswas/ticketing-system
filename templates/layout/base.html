@@ -1,0 +1,86 @@
+{% extends "layout/core.html" %}
+{% load static shell_tags %}
+{% block body %}
+<a class="visually-hidden-focusable" href="#tvContent">Skip to content</a>
+{# A plain <div>, not <aside>: on phones Bootstrap turns it into role="dialog", which <aside> may not have (axe aria-allowed-role); app.js names that dialog. The <nav> inside is the landmark. #}
+<div class="tv-sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="tvSidebar">
+<nav class="tv-sidebar-inner" aria-label="Main">{# landmark around brand, search and menu: nothing in the sidebar sits outside a landmark (axe region) #}
+  <div class="tv-sidebar-head">
+    <a class="tv-brand" href="{% url 'dashboard:home' %}"><img class="tv-seal" src="{% static 'img/titas-logo-128.png' %}" alt="" width="34" height="34"><span class="tv-brand-name"><span class="tv-brand-title">{{ APP_SHORT_NAME }}</span><span class="tv-brand-sub">{{ APP_TAGLINE }}</span></span><span class="visually-hidden">, dashboard</span></a>
+    <button type="button" class="tv-collapse-btn d-none d-lg-inline-flex" data-sidebar-collapse aria-label="Collapse sidebar" aria-pressed="false" title="Collapse sidebar"><i class="icon-panel-left-close" aria-hidden="true"></i></button>
+    <button type="button" class="btn-close btn-close-white d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#tvSidebar" aria-label="Close menu"></button>
+  </div>
+  <div class="tv-sidebar-jump">
+    <button type="button" class="tv-nav-jump" data-palette-open data-nav-tip="Search or jump to (Ctrl+K)" aria-haspopup="dialog"><i class="icon-search" aria-hidden="true"></i><span class="tv-nav-text">Search or jump to…</span><kbd aria-hidden="true" data-kbd-mod>Ctrl K</kbd></button>
+  </div>
+  <div class="tv-sidebar-body">
+    {% sidebar_nav %}
+    {% block sidebar_extra %}{% endblock %}
+  </div>
+</nav>
+</div>
+<script src="{% asset 'js/sidebar-init.js' %}"></script>
+
+<div class="tv-main">
+  <header class="tv-topbar">
+    <button class="tv-icon-btn d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tvSidebar" aria-controls="tvSidebar" aria-label="Open menu"><i class="icon-menu" aria-hidden="true"></i></button>
+    <nav aria-label="Breadcrumb" class="min-w-0">
+      {% block breadcrumbs %}
+      <ol class="tv-crumbs">
+        {% if nav_section %}
+          <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+          {% if nav_section.is_index or not nav_section.url %}<li><span aria-current="page">{{ nav_section.label }}</span></li>
+          {% else %}<li><a href="{{ nav_section.url }}">{{ nav_section.label }}</a></li>{% if nav_section.page %}<li><span aria-current="page">{{ nav_section.page }}</span></li>{% endif %}{% endif %}
+        {% else %}<li><span aria-current="page">Dashboard</span></li>{% endif %}
+      </ol>
+      {% endblock %}
+    </nav>
+    <div class="tv-topbar-actions">
+      {% if perms.tickets.view_ticket %}
+      <form class="tv-search d-none d-md-flex" role="search" action="{% url 'tickets:ticket_list' %}" method="get">
+        <i class="icon-search" aria-hidden="true"></i>
+        <input type="search" name="q" placeholder="Search tickets…" aria-label="Search tickets" autocomplete="off" data-global-search>
+        <kbd aria-hidden="true">/</kbd>
+      </form>
+      {% endif %}
+      <button class="tv-icon-btn" type="button" data-palette-open aria-label="Go to or search (Ctrl+K)" title="Go to or search (Ctrl+K)" aria-haspopup="dialog"><i class="icon-command" aria-hidden="true"></i></button>
+      <button class="tv-icon-btn" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme"><i data-theme-icon class="icon-moon" aria-hidden="true"></i></button>
+      <a class="tv-icon-btn tv-bell" href="{% url 'notifications:list' %}" title="Notifications"><i class="icon-bell" aria-hidden="true"></i><span class="visually-hidden">Notifications</span>{% if unread_notifications %}<span class="visually-hidden">, </span><span class="tv-count">{% if unread_notifications > 99 %}99+{% else %}{{ unread_notifications }}{% endif %}</span><span class="visually-hidden"> unread</span>{% endif %}</a>
+      <div class="dropdown tv-user">
+        {% comment %}Account menu (Dec 2026): positioned by CSS (data-bs-display="static") so it opens in place with a fade/scale
+           and also fades out; Bootstrap still handles the keyboard (arrows, Esc, focus return).{% endcomment %}
+        <button class="tv-user-btn" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-haspopup="menu">
+          <span class="tv-avatar">{{ request.user|initials }}</span>
+          <span class="tv-user-name">{{ request.user.get_username }}</span><span class="visually-hidden">, account menu</span>
+          <i class="icon-chevron-down tv-user-chevron d-none d-md-inline" aria-hidden="true"></i>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end tv-user-menu">
+          {% with roles=request.user|role_list %}
+          <li class="tv-user-card">
+            <span class="tv-avatar tv-avatar-xl" aria-hidden="true">{{ request.user|initials }}</span>
+            <div class="tv-user-card-text">
+              <div class="tv-user-card-name">{{ request.user.display_name }}</div>
+              {% if request.user.email %}<div class="tv-user-card-mail">{{ request.user.email }}</div>{% endif %}
+              {% if roles or request.user.vendor_id %}<div class="tv-user-card-tags">{% if request.user.vendor_id %}<span class="tv-user-tag is-vendor"><i class="icon-building-2" aria-hidden="true"></i> {{ request.user.vendor.name }}</span>{% endif %}{% for r in roles %}<span class="tv-user-tag">{{ r }}</span>{% endfor %}</div>{% endif %}
+            </div>
+          </li>
+          {% endwith %}
+          <li class="tv-user-section" aria-hidden="true">Account</li>
+          <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><span class="tv-item-icon"><i class="icon-user" aria-hidden="true"></i></span> My profile</a></li>
+          <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><span class="tv-item-icon"><i class="icon-key-round" aria-hidden="true"></i></span> Change password</a></li>
+          <li><a class="dropdown-item" href="{% url 'notifications:settings' %}"><span class="tv-item-icon"><i class="icon-sliders-horizontal" aria-hidden="true"></i></span> Notification settings</a></li>
+          <li class="tv-user-section" aria-hidden="true">Help</li>
+          <li><button type="button" class="dropdown-item" data-shortcuts-open><span class="tv-item-icon"><i class="icon-keyboard" aria-hidden="true"></i></span> Keyboard shortcuts <kbd class="ms-auto" aria-hidden="true">?</kbd></button></li>
+          <li class="tv-user-foot">
+            <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}
+              <button type="submit" class="dropdown-item tv-danger"><span class="tv-item-icon"><i class="icon-log-out" aria-hidden="true"></i></span> Sign out</button>
+            </form>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </header>
+  <main class="tv-content" id="tvContent" tabindex="-1">{% block content %}{% endblock %}</main>
+{% include "layout/_palette.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "layout/base.html" %}
+{% load static shell_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'tickets:ticket_list' %}">Tickets</a></li>
+  {% if ticket %}<li><a href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.number }}</a></li><li><span aria-current="page">Edit</span></li>
+  {% else %}<li><span aria-current="page">New ticket</span></li>{% endif %}
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if ticket %}Edit ticket{% else %}New ticket{% endif %}</h1>
+    <p class="tv-page-sub">{% if ticket %}{{ ticket.number }}: change the title, description or classification. Status and assignment are changed on the ticket page.{% else %}Describe the problem and we'll route it to the right people.{% endif %}</p>
+  </div>
+  {% if perms.tickets.view_category %}<div class="tv-page-actions"><a class="btn btn-ghost" href="{% url 'tickets:category_list' %}"><i class="icon-tags" aria-hidden="true"></i> Manage categories</a></div>{% endif %}
+</div>
+
+{% if not ticket and request.user.vendor_id %}
+<div class="tv-callout tv-callout-warn mb-4" role="note">
+  <i class="icon-shield-question" aria-hidden="true"></i>
+  <span><b>Your ticket needs approval.</b> {{ ORG_NAME }} reviews tickets raised by vendors before work starts; you will be notified when it is approved or not approved. You can follow it under <i>My tickets</i>.</span>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" {% if form.is_multipart %}enctype="multipart/form-data"{% endif %} data-loading data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">What's the problem?</legend>
+        <p class="tv-form-section-hint">A short, specific title helps everyone find the ticket later.</p>
+        {% include "components/form_field.html" with field=form.title %}
+        {% include "components/form_field.html" with field=form.description %}
+      </fieldset>
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Classification</legend>
+        <p class="tv-form-section-hint">Used for routing, reports and service-level targets.</p>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.category %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.subcategory %}</div>
+        </div>
+        {% if form.new_category %}
+        <details class="tv-disclosure"{% if form.new_category.value or form.new_subcategory.value or form.new_category.errors or form.new_subcategory.errors %} open{% endif %}>
+          <summary><i class="icon-circle-plus" aria-hidden="true"></i> Can't find the right category? Add a new one</summary>
+          <div class="row g-3 pt-3">
+            <div class="col-md-6">{% include "components/form_field.html" with field=form.new_category %}</div>
+            <div class="col-md-6">{% include "components/form_field.html" with field=form.new_subcategory %}</div>
+          </div>
+        </details>
+        {% endif %}
+        {% if form.priority %}<div class="row g-3"><div class="col-md-6">{% include "components/form_field.html" with field=form.priority %}</div></div>{% endif %}
+      </fieldset>
+
+      {% if form.requester %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Requester <span class="tv-optional">Optional</span></legend>
+        <p class="tv-form-section-hint">Raising this for someone else? Choose them here; otherwise the ticket is yours.</p>
+        <div class="row g-3"><div class="col-md-6">{% include "components/form_field.html" with field=form.requester %}</div></div>
+      </fieldset>
+      {% endif %}
+
+      {% if form.file %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Attachments <span class="tv-optional">Optional</span></legend>
+        <p class="tv-form-section-hint">Screenshots or documents that show the problem.<span class="tv-hint-fine"> Paste a screenshot anywhere on this page with Ctrl+V.</span></p>
+        {% include "components/attach_field.html" with field=form.file %}
+      </fieldset>
+      {% endif %}
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> {% if ticket %}Save changes{% else %}Create ticket{% endif %}</button>
+      </div>
+    </form>
+  </div>
+
+  <aside class="col-xl-4" aria-label="Help">
+    <div class="tv-card tv-tips">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Tips for a quick fix</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-list-checks" aria-hidden="true"></i><span><b>Steps to reproduce.</b> What did you do, what did you expect, what happened instead?</span></li>
+        <li><i class="icon-file-text" aria-hidden="true"></i><span><b>Exact error text.</b> Copy the message or attach a screenshot.</span></li>
+        <li><i class="icon-users" aria-hidden="true"></i><span><b>Who is affected.</b> Only you, your team, or everyone?</span></li>
+        <li><i class="icon-alarm-clock" aria-hidden="true"></i><span><b>Since when.</b> The date and time it started helps link it to changes or incidents.</span></li>
+      </ul>
+      {% if perms.knowledge_base.view_kbarticle %}<div class="tv-card-foot"><a href="{% url 'kb:article_list' %}"><i class="icon-book-open-text" aria-hidden="true"></i> Search the knowledge base first</a></div>{% endif %}
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'js/attachments.js' %}"></script><script src="{% asset 'js/tickets.js' %}"></script>{% endblock %}

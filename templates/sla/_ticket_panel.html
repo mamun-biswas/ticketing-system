@@ -1,0 +1,27 @@
+{% load sla_tags %}{% if allowed %}
+<div class="tv-card mb-4 tv-anchor" id="slaPanel"><div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0">Service level</h2>
+  {% if sla %}{% if status.is_paused %}<span class="tv-badge tv-badge-inactive"><i class="icon-pause" aria-hidden="true"></i> Clock paused</span>{% endif %}{% endif %}</div>
+  {% if sla %}
+  <div class="tv-card-body">
+    <div class="small text-secondary mb-3">{{ sla.policy.name }} · {% if calendar %}{{ calendar.name }}{% else %}24x7{% endif %}</div>
+    {% for m in status.metrics %}
+    <div class="mb-3">
+      <div class="d-flex justify-content-between align-items-center">
+        <strong>{% if m.kind == "response" %}First response{% else %}Resolution{% endif %}</strong>
+        {% include "sla/_state_badge.html" with state=m.state %}
+      </div>
+      <div class="tv-meter tv-meter-{% if m.state == 'breached' or m.state == 'met_late' %}danger{% elif m.state == 'at_risk' %}warning{% elif m.state == 'met' %}ok{% else %}primary{% endif %} my-2" role="progressbar" aria-label="{% if m.kind == 'response' %}First response{% else %}Resolution{% endif %} time used" aria-valuenow="{{ m.percent|percent_cap }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ m.percent|percent_cap }}%"></span></div>
+      <div class="small text-secondary">
+        {{ m.percent|floatformat:0 }}% of {{ m.target_minutes|duration }} used
+        {% if m.completed_at %}· done {{ m.completed_at|date:"d M H:i" }}
+        {% elif m.due_at %}· due {{ m.due_at|date:"d M Y H:i" }}
+        {% else %}· due date set when the clock resumes{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    {% if breached %}<div class="small text-danger"><i class="icon-triangle-alert" aria-hidden="true"></i> A target was breached on this ticket.</div>{% endif %}
+  </div>
+  {% elif ticket_status == "approval" %}<div class="tv-card-body text-secondary small">The service level starts when the ticket is approved.</div>
+  {% elif ticket_status == "rejected" %}<div class="tv-card-body text-secondary small">No service level: the ticket was not approved.</div>
+  {% else %}<div class="tv-card-body text-secondary small">No SLA applies to this ticket (no active policy for its priority when it was created).</div>{% endif %}
+</div>{% endif %}

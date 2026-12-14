@@ -1,0 +1,103 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}{% if role %}Edit {{ role.name }}{% else %}New role{% endif %}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'accounts:role_list' %}">Roles</a></li>
+  {% if role %}<li><a href="{% url 'accounts:role_detail' role.pk %}">{{ role.name }}</a></li><li><span aria-current="page">Edit</span></li>
+  {% else %}<li><span aria-current="page">New role</span></li>{% endif %}
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if role %}Edit role{% else %}New role{% endif %}</h1>
+    <p class="tv-page-sub">{% if role %}Changes apply to everyone with this role as soon as you save.{% else %}Give the role a name and choose what its users may do. Then assign it to users from the user form.{% endif %}</p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-9 min-w-0">
+    <form method="post" novalidate class="tv-card" data-loading data-perm-form data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Role</legend>
+        <div class="mb-3">
+          <fieldset>
+            <legend class="form-label">{{ form.audience.label }} <span class="tv-required" aria-hidden="true">*</span><span class="visually-hidden"> (required)</span></legend>
+            <div class="tv-role-picker">
+              {% for choice in form.audience %}
+              <label class="tv-role-option" for="{{ choice.id_for_label }}">
+                {{ choice.tag }}
+                <span><strong>{{ choice.choice_label }}</strong><span>{% if choice.data.value == "vendor" %}Staff of an external vendor. Tickets, Incidents and Knowledge base permissions.{% else %}Organisation staff. Every permission group.{% endif %}</span></span>
+              </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+          {% if form.audience.errors %}<div class="tv-field-error" id="{{ form.audience.auto_id }}_error">{% for e in form.audience.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+          <div class="form-text" id="{{ form.audience.auto_id }}_help">{{ form.audience.help_text }}</div>
+        </div>
+        <div class="row g-3"><div class="col-md-7">{% include "components/form_field.html" with field=form.name %}</div></div>
+      </fieldset>
+
+      <fieldset class="tv-form-section"{% if form.permissions.errors %} aria-describedby="{{ form.permissions.auto_id }}_error"{% endif %}>
+        <legend class="tv-form-section-title">Permissions <span class="tv-required" aria-hidden="true">*</span><span class="visually-hidden"> (required)</span></legend>
+        <div class="tv-perm-toolbar">
+          <p class="tv-form-section-hint m-0"><span data-audience-only="internal"{% if audience == "vendor" %} hidden{% endif %}>Select one or more permissions, grouped by module. Users get everything their roles allow together.</span><span data-audience-only="vendor"{% if audience != "vendor" %} hidden{% endif %}>Roles for vendor users: every Tickets, Incidents and Knowledge base permission is listed. Whatever you select, vendor users see only their own vendor's tickets and incidents, and tickets they raise always wait for approval by {{ APP_SHORT_NAME }}. Check the notes on permissions that have no effect for vendor users or that show internal information.</span></p>
+          <span class="tv-perm-total" aria-live="polite"><b class="tv-num" data-perm-total>{{ selected_count }}</b> selected</span>
+        </div>
+        {% if form.permissions.errors %}<div class="tv-field-error mb-3" id="{{ form.permissions.auto_id }}_error">{% for e in form.permissions.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+        {% if groups %}
+        <div class="tv-perm-pick">
+          {% for app, group_vendor_ok, items in groups %}
+          <fieldset class="tv-perm-module" data-perm-group{% if not group_vendor_ok %} data-internal-only{% if audience == "vendor" %} hidden{% endif %}{% endif %}>
+            <legend class="tv-perm-module-head">
+              <span class="tv-perm-module-name">{{ app|module_name }}</span>
+              <span class="tv-perm-module-count"><span data-perm-count>0</span> of <span data-perm-of>{{ items|length }}</span></span>
+            </legend>
+            <div class="tv-perm-module-actions">
+              <button type="button" class="btn btn-sm btn-ghost" data-perm-all>Select all<span class="visually-hidden"> in {{ app|module_name }}</span></button>
+              <button type="button" class="btn btn-sm btn-ghost" data-perm-none>Clear<span class="visually-hidden"> {{ app|module_name }}</span></button>
+            </div>
+            <ul class="tv-perm-checks">
+              {% for w, ok, note in items %}
+              <li{% if not ok %} data-internal-only{% if audience == "vendor" %} hidden{% endif %}{% endif %}><label class="tv-perm-check" for="{{ w.id_for_label }}">{{ w.tag }}<span>{{ w.choice_label }}{% if note %}<small class="tv-perm-note is-{{ note.0 }}" data-audience-only="vendor"{% if audience != "vendor" %} hidden{% endif %}><i class="icon-{% if note.0 == "internal" %}triangle-alert{% else %}info{% endif %}" aria-hidden="true"></i> {{ note.1 }}</small>{% endif %}</span></label></li>
+              {% endfor %}
+            </ul>
+          </fieldset>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-secondary">You hold no permissions that can be given to a role.</p>
+        {% endif %}
+        {% if locked %}
+        <div class="tv-perm-locked mt-3">
+          <p class="small fw-semibold mb-1"><i class="icon-lock" aria-hidden="true"></i> Kept as they are ({{ locked|length }})</p>
+          <p class="small text-secondary mb-2">The role also has these permissions. You do not hold them yourself, so you cannot change them.</p>
+          <ul class="tv-perm-list">{% for p in locked %}<li>{{ p.content_type.app_label|module_name }}: {{ p.label }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+      </fieldset>
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% if role %}{% url 'accounts:role_detail' role.pk %}{% else %}{% url 'accounts:role_list' %}{% endif %}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> {% if role %}Save changes{% else %}Create role{% endif %}</button>
+      </div>
+    </form>
+  </div>
+  <aside class="col-xl-3" aria-label="Help">
+    <div class="tv-card tv-tips">
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Good to know</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-shield-check" aria-hidden="true"></i><span>Only permissions the system uses are listed, and only those <b>you hold yourself</b>.</span></li>
+        <li><i class="icon-eye" aria-hidden="true"></i><span>Most pages need a <b>“view”</b> permission before the add/change permissions are useful.</span></li>
+        <li><i class="icon-building-2" aria-hidden="true"></i><span><b>Roles for vendor users</b> can only be given to vendor users, and roles for internal users only to internal users.</span></li>
+        <li><i class="icon-history" aria-hidden="true"></i><span>{% if role %}Name and permission changes{% else %}The new role and its permissions{% endif %} are written to the audit log.</span></li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}

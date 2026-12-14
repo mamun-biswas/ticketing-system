@@ -1,0 +1,4 @@
+{% load sla_tags %}{% if pct is None %}<span class="text-secondary" aria-label="{{ what }}: no data">—</span>{% else %}<div class="tv-pct">
+  <div class="tv-meter tv-meter-{% if pct >= 95 %}ok{% elif pct >= 80 %}warning{% else %}danger{% endif %}" role="progressbar" aria-label="{{ what }}" aria-valuenow="{{ pct|percent_cap }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ pct|percent_cap }}%"></span></div>
+  <span class="tv-num">{{ pct }}%</span>
+</div>{% endif %}

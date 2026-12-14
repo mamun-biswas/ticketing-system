@@ -1,0 +1,11 @@
+{% autoescape off %}Hello {{ name }},
+
+{{ message }}
+{% if link %}
+Open it here: {{ link }}
+{% endif %}
+--
+{{ app_name }}
+You receive this email because of your notification settings.
+Change them here: {{ settings_url }}
+{% endautoescape %}

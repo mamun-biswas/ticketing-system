@@ -1,0 +1,100 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}System status{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">System status</h1>
+    <p class="tv-page-sub">Production settings, scheduled jobs and backups. Read-only; change settings in the <code>.env</code> file and restart the server.</p>
+  </div>
+</div>
+
+<section class="tv-card tv-kpis tv-kpis-4 mb-4" aria-label="Summary of checks">
+  <div class="tv-kpi tv-stat-danger"><span class="tv-stat-icon"><i class="icon-circle-x" aria-hidden="true"></i></span><span class="tv-kpi-label">Must fix</span><span class="tv-kpi-value tv-num">{{ counts.fail }}</span><span class="tv-kpi-note">before others use the system</span></div>
+  <div class="tv-kpi tv-stat-warn"><span class="tv-stat-icon"><i class="icon-triangle-alert" aria-hidden="true"></i></span><span class="tv-kpi-label">Should fix</span><span class="tv-kpi-value tv-num">{{ counts.warn }}</span><span class="tv-kpi-note">recommended</span></div>
+  <div class="tv-kpi tv-stat-ok"><span class="tv-stat-icon"><i class="icon-circle-check" aria-hidden="true"></i></span><span class="tv-kpi-label">Good</span><span class="tv-kpi-value tv-num">{{ counts.ok }}</span><span class="tv-kpi-note">checks passed</span></div>
+  <div class="tv-kpi"><span class="tv-stat-icon"><i class="icon-info" aria-hidden="true"></i></span><span class="tv-kpi-label">For information</span><span class="tv-kpi-value tv-num">{{ counts.info }}</span><span class="tv-kpi-note">choices to be aware of</span></div>
+</section>
+
+<div class="row g-4">
+  <div class="col-xl-7 min-w-0">
+    {% for area, checks in areas.items %}
+    <section class="tv-card mb-4" aria-labelledby="area{{ forloop.counter }}">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="area{{ forloop.counter }}">{{ area }}</h2></div>
+      <ul class="tv-checklist">
+        {% for c in checks %}
+        <li class="tv-check tv-check-{{ c.state }}">
+          <span class="tv-check-icon" aria-hidden="true"><i class="{% if c.state == 'ok' %}icon-circle-check{% elif c.state == 'warn' %}icon-triangle-alert{% elif c.state == 'fail' %}icon-circle-x{% else %}icon-info{% endif %}"></i></span>
+          <div class="min-w-0">
+            <div class="fw-medium">{{ c.title }} <span class="visually-hidden">- {% if c.state == 'ok' %}good{% elif c.state == 'warn' %}should fix{% elif c.state == 'fail' %}must fix{% else %}information{% endif %}</span></div>
+            <div class="tv-cell-sub">{{ c.detail }}</div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endfor %}
+  </div>
+
+  <div class="col-xl-5 min-w-0">
+    <section class="tv-card mb-4" aria-labelledby="jobsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="jobsTitle">Scheduled jobs</h2></div>
+      <ul class="tv-linklist">
+        {% for job in jobs %}
+        <li>
+          <span class="tv-file-icon tv-tint-{% if job.state == 'ok' %}success{% elif job.state == 'failed' %}danger{% else %}warning{% endif %}" aria-hidden="true"><i class="{% if job.state == 'ok' %}icon-circle-check{% elif job.state == 'failed' %}icon-circle-x{% else %}icon-alarm-clock-off{% endif %}"></i></span>
+          <div class="min-w-0">
+            <div class="fw-medium">{{ job.title }}</div>
+            <div class="tv-cell-sub"><code>{{ job.name }}</code>, {{ job.schedule }}</div>
+            <div class="tv-cell-sub">{% if job.last_ok %}Last scheduled success {{ job.last_ok.started_at|ago }}{% else %}Never run by the scheduler{% endif %}{% if job.state == 'failed' %}; last run failed: {{ job.last_run.message|truncatechars:90 }}{% endif %}</div>
+          </div>
+          <span class="tv-badge {% if job.state == 'ok' %}tv-badge-done{% elif job.state == 'failed' %}tv-badge-danger{% else %}tv-badge-warning{% endif %}">{% if job.state == 'ok' %}On schedule{% elif job.state == 'failed' %}Failed{% elif job.state == 'stale' %}Overdue{% else %}Not scheduled{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="tv-card-foot"><i class="icon-info" aria-hidden="true"></i> <code>run.bat</code> / <code>run_production.bat</code> start the job runner (<code>manage.py run_jobs</code>) in a minimised window; alternatively register the jobs with <code>scripts\register_tasks.bat</code> (Windows Task Scheduler).</div>
+    </section>
+
+    <section class="tv-card mb-4" aria-labelledby="backupsTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0" id="backupsTitle">Backups <span class="tv-count-inline">{{ backups|length }}</span></h2></div>
+      {% if backups %}
+      <ul class="tv-linklist">
+        {% for b in backups %}
+        <li>
+          <span class="tv-file-icon" aria-hidden="true"><i class="{% if b.kind == 'pre-restore' %}icon-history{% else %}icon-archive{% endif %}"></i></span>
+          <div class="min-w-0">
+            <div class="fw-medium tv-num">{{ b.name }}</div>
+            <div class="tv-cell-sub">{% if b.kind == 'pre-restore' %}Safety copy made before a restore, {% endif %}{{ b.size|filesizeformat }}{% if not b.manifest %}, <span class="tv-danger-text">manifest missing</span>{% endif %}</div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-archive" message="No backups yet." hint="Run python manage.py backup, then schedule it daily." %}
+      {% endif %}
+      <div class="tv-card-foot"><i class="icon-folder-open" aria-hidden="true"></i> Backup folder: <code>{{ backup_dir }}</code>. Copy it to another disk or server regularly.</div>
+    </section>
+
+    <section class="tv-card" aria-labelledby="runsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="runsTitle">Recent job runs</h2></div>
+      {% if runs %}
+      <div class="table-responsive">
+        <table class="table tv-table tv-table-stack align-middle mb-0">
+          <caption class="visually-hidden">The latest 25 job runs</caption>
+          <thead><tr><th scope="col">Job</th><th scope="col">Result</th><th scope="col" class="d-none d-md-table-cell">Started</th></tr></thead>
+          <tbody>
+          {% for r in runs %}<tr>
+            <td class="tv-col-main"><code>{{ r.name }}</code>{% if r.message %}<div class="tv-cell-sub">{{ r.message|truncatechars:80 }}</div>{% endif %}</td>
+            <td><span class="tv-badge {% if r.status == 'ok' %}tv-badge-done{% elif r.status == 'failed' %}tv-badge-danger{% else %}tv-badge-info{% endif %}">{{ r.get_status_display }}</span>{% if r.source == 'manual' %} <span class="tv-tag">manual</span>{% endif %}</td>
+            <td class="d-none d-md-table-cell small tv-num text-nowrap">{{ r.started_at|date:"d M Y H:i" }}</td>
+          </tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="tv-card-body small text-secondary">No job has run yet.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

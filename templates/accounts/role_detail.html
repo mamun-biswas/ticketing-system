@@ -1,0 +1,57 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}{{ role.name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'accounts:role_list' %}">Roles</a></li>
+  <li><span aria-current="page">{{ role.name }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="tv-entity tv-entity-lg min-w-0">
+    <span class="tv-entity-mark" aria-hidden="true"><i class="icon-shield"></i></span>
+    <div class="min-w-0"><h1 class="tv-page-title">{{ role.name }}</h1><p class="tv-page-sub mt-1">{{ description|default:"Custom role." }}</p>
+      <p class="mt-2 mb-0">{% if audience == "vendor" %}<span class="tv-badge tv-badge-info"><i class="icon-building-2" aria-hidden="true"></i> For vendor users</span>{% else %}<span class="tv-badge tv-badge-planned"><i class="icon-building" aria-hidden="true"></i> For internal organisation users ({{ APP_SHORT_NAME }})</span>{% endif %}</p></div>
+  </div>
+  {% if is_custom and perms.auth.change_group or is_custom and perms.auth.delete_group %}
+  <div class="tv-page-actions">
+    {% if perms.auth.delete_group %}<a class="btn btn-outline-danger" href="{% url 'accounts:role_delete' role.pk %}"><i class="icon-trash-2" aria-hidden="true"></i> Delete</a>{% endif %}
+    {% if perms.auth.change_group %}<a class="btn btn-primary" href="{% url 'accounts:role_update' role.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <section class="tv-card" aria-labelledby="permTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0" id="permTitle">Permissions</h2><span class="small text-secondary">Grouped by module</span></div>
+      {% if grouped_permissions %}
+      <div class="tv-perm-groups">
+        {% for app, perms_list in grouped_permissions.items %}
+        <section class="tv-perm-group" aria-label="{{ app|module_name }}">
+          <h3 class="tv-perm-title">{{ app|module_name }} <span class="tv-count-inline">{{ perms_list|length }}</span></h3>
+          <ul class="tv-perm-list">{% for p in perms_list %}<li><i class="icon-check" aria-hidden="true"></i> {{ p.label }}</li>{% endfor %}</ul>
+        </section>
+        {% endfor %}
+      </div>
+      {% else %}<div class="tv-card-body text-secondary">No permissions assigned yet.</div>{% endif %}
+      <div class="tv-card-foot"><i class="icon-info" aria-hidden="true"></i> {% if is_custom %}Custom role: {% if perms.auth.change_group %}edit or delete it with the buttons above{% else %}a System Administrator can edit or delete it{% endif %}.{% else %}Default role: part of the application, it cannot be edited or deleted here (a superuser can change its permissions in the Django admin site, Groups).{% endif %}</div>
+    </section>
+  </div>
+  <aside class="col-xl-4" aria-label="Members">
+    <section class="tv-card" aria-labelledby="memTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="memTitle">Members <span class="tv-count-inline">{{ members|length }}</span></h2></div>
+      {% if members %}
+      <ul class="tv-linklist">
+        {% for m in members %}
+        <li><span class="tv-avatar" aria-hidden="true">{{ m|initials }}</span>
+          <div class="min-w-0">{% if perms.accounts.view_user %}<a class="tv-row-link" href="{% url 'accounts:user_detail' m.pk %}">{{ m.display_name }}</a>{% else %}<span class="fw-medium">{{ m.display_name }}</span>{% endif %}<div class="tv-cell-sub">@{{ m.username }}</div></div>
+          {% if not m.is_active %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<div class="tv-card-body small text-secondary">No users have this role.</div>{% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

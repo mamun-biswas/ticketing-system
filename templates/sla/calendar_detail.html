@@ -1,0 +1,68 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ calendar.name }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'sla:calendar_list' %}">Business calendars</a></li>
+  <li><span aria-current="page">{{ calendar.name }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="min-w-0">
+    <h1 class="tv-page-title">{{ calendar.name }}</h1>
+    <div class="tv-ticket-meta">
+      {% if calendar.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}
+      <span class="small text-secondary">{{ calendar.weekday_names|join:", " }}</span>
+      <span class="tv-meta-sep" aria-hidden="true"></span>
+      <span class="small text-secondary tv-num"><i class="icon-clock" aria-hidden="true"></i> {{ calendar.start_time|time:"H:i" }} – {{ calendar.end_time|time:"H:i" }}</span>
+    </div>
+    {% if calendar.description %}<p class="tv-page-sub mt-2">{{ calendar.description }}</p>{% endif %}
+  </div>
+  {% if perms.sla.change_slacalendar %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'sla:calendar_update' calendar.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit calendar</a></div>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 col-lg-7 min-w-0">
+    <section class="tv-card tv-card-body mb-4" aria-label="Working week">
+      <div class="d-flex flex-wrap gap-3 align-items-center justify-content-between">
+        {% include "sla/_week_strip.html" with calendar=calendar %}
+        <span class="small text-secondary">SLA clocks run only inside these hours; holidays below are skipped.</span>
+      </div>
+    </section>
+
+    <section class="tv-card" aria-labelledby="holidaysTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="holidaysTitle">Holidays <span class="tv-count-inline">{{ holidays|length }}</span></h2></div>
+      {% if holidays %}
+      <ul class="tv-linklist">
+        {% for h in holidays %}
+        <li class="{% if h.date < today %}tv-row-muted{% endif %}">
+          <span class="tv-date-tile" aria-hidden="true"><b>{{ h.date|date:"d" }}</b>{{ h.date|date:"M" }}</span>
+          <div class="min-w-0">
+            <div class="fw-medium">{{ h.name }}</div>
+            <div class="tv-cell-sub">{{ h.date|date:"l, d M Y" }}{% if h.date < today %} (past){% elif h.date == today %} (today){% endif %}</div>
+          </div>
+          {% if perms.sla.change_slacalendar %}<form method="post" action="{% url 'sla:holiday_remove' h.pk %}" data-confirm="Remove the holiday {{ h.name }}?" data-confirm-tone="danger" data-confirm-ok="Remove" data-confirm-title="Remove holiday">{% csrf_token %}
+            <button class="btn btn-sm btn-ghost tv-danger-ghost" type="submit" aria-label="Remove {{ h.name }}" title="Remove"><i class="icon-trash-2" aria-hidden="true"></i></button></form>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-calendar-x" message="No holidays recorded." hint="Add public holidays so SLA clocks do not count them." %}
+      {% endif %}
+    </section>
+  </div>
+
+  {% if holiday_form %}
+  <aside class="col-xl-4 col-lg-5" aria-label="Add a holiday">
+    <section class="tv-card" aria-labelledby="addHolidayTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="addHolidayTitle">Add a holiday</h2></div>
+      <form method="post" action="{% url 'sla:holiday_add' calendar.pk %}" class="tv-card-body" novalidate data-loading>{% csrf_token %}
+        {% for field in holiday_form %}{% include "components/form_field.html" with field=field %}{% endfor %}
+        <button class="btn btn-primary btn-sm" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span><i class="icon-plus" aria-hidden="true"></i> Add holiday</button>
+      </form>
+    </section>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

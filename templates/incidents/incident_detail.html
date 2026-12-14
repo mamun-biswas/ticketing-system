@@ -1,0 +1,192 @@
+{% extends "layout/base.html" %}
+{% load incident_tags kb_tags shell_tags %}
+{% block title %}{{ incident.number }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'incidents:incident_list' %}">Incidents</a></li>
+  <li><span aria-current="page">{{ incident.number }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header tv-ticket-header">
+  <div class="min-w-0">
+    <div class="tv-ticket-ref">
+      <span class="tv-ref">{{ incident.number }}</span>{% include "components/copy_ref.html" with ref=incident.number %}
+      <span class="text-secondary">declared by {{ incident.reported_by.display_name }}, {{ incident.created_at|ago }}</span>
+    </div>
+    <h1 class="tv-page-title">{{ incident.title }}</h1>
+    <div class="tv-ticket-meta">
+      {% include "incidents/_badges.html" with kind="severity" value=incident.severity label=incident.get_severity_display %}
+      {% include "incidents/_badges.html" with kind="status" value=incident.status label=incident.get_status_display %}
+      {% if incident.affected_service %}<span class="tv-meta-sep" aria-hidden="true"></span><span class="small text-secondary"><i class="icon-server" aria-hidden="true"></i> {{ incident.affected_service }}</span>{% endif %}
+      <span class="tv-meta-sep" aria-hidden="true"></span>
+      <span class="small text-secondary tv-num"><i class="icon-clock" aria-hidden="true"></i> {% if incident.is_active %}Running for {{ incident.duration|human_duration }}{% else %}Resolved in {{ incident.duration|human_duration }}{% endif %}</span>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if can_take %}<form method="post" action="{% url 'incidents:incident_take' incident.pk %}">{% csrf_token %}<button class="btn btn-outline-primary" type="submit"><i class="icon-user-check" aria-hidden="true"></i> Take ownership</button></form>{% endif %}
+    {% if can_edit %}<a class="btn btn-outline-secondary" href="{% url 'incidents:incident_edit' incident.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
+    {% if update_form %}<a class="btn btn-primary" href="#composer"><i class="icon-message-square-text" aria-hidden="true"></i> Post update</a>{% endif %}
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 col-lg-7 min-w-0">
+    <section class="tv-card mb-4" aria-labelledby="descTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="descTitle">Description</h2></div>
+      <div class="tv-card-body">
+        <div class="tv-pre tv-prose">{{ incident.description }}</div>
+        {% if incident.impact %}
+        <div class="tv-impact"><div class="tv-impact-head"><i class="icon-users" aria-hidden="true"></i> Impact</div><div class="tv-pre">{{ incident.impact }}</div></div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if has_documentation %}
+    <section class="tv-resolution mb-4" aria-labelledby="docTitle">
+      <div class="tv-resolution-head"><i class="icon-book-check" aria-hidden="true"></i><h2 class="h3 m-0" id="docTitle">Resolution documentation</h2>
+        {% if can_document %}<a class="btn btn-sm btn-ghost ms-auto" href="{% url 'incidents:incident_document' incident.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a>{% endif %}</div>
+      {% if incident.resolution_notes %}<h3 class="tv-doc-title">What was done</h3><div class="tv-pre mb-3">{{ incident.resolution_notes }}</div>{% endif %}
+      {% if incident.root_cause %}<h3 class="tv-doc-title">Root cause</h3><div class="tv-pre mb-3">{{ incident.root_cause }}</div>{% endif %}
+      {% if incident.preventive_actions %}<h3 class="tv-doc-title">Preventive actions</h3><div class="tv-pre">{{ incident.preventive_actions }}</div>{% endif %}
+    </section>
+    {% elif can_document %}
+    <section class="tv-card tv-card-body mb-4 tv-doc-empty" aria-label="Resolution documentation">
+      <span class="tv-stat-icon"><i class="icon-book-check" aria-hidden="true"></i></span>
+      <div class="flex-grow-1 min-w-0"><div class="fw-semibold">Resolution documentation</div>
+        <div class="small text-secondary">Nothing documented yet. Resolving needs notes on what was done; closing a SEV1 or SEV2 also needs the root cause.</div></div>
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'incidents:incident_document' incident.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Write</a>
+    </section>
+    {% endif %}
+
+    <section class="tv-card mb-4" aria-labelledby="linksTitle">
+      <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0" id="linksTitle">Linked tickets <span class="tv-count-inline">{{ links|length }}</span></h2></div>
+      {% if links %}
+      <ul class="tv-linklist">
+        {% for link, can_open in links %}
+        <li>
+          <div class="min-w-0">
+            {% if can_open %}<a class="tv-row-link" href="{% url 'tickets:ticket_detail' link.ticket_id %}"><span class="tv-ref me-1">{{ link.ticket.number }}</span>{{ link.ticket.title|truncatechars:70 }}</a>
+            {% else %}<span class="tv-ref">{{ link.ticket.number }}</span> <span class="small text-secondary"><i class="icon-lock" aria-hidden="true"></i> Restricted</span>{% endif %}
+            <div class="tv-cell-sub">Linked {{ link.created_at|date:"d M Y" }}{% if link.linked_by %} by {{ link.linked_by.display_name }}{% endif %}</div>
+          </div>
+          {% if can_open %}{% include "tickets/_badges.html" with kind="status" value=link.ticket.status label=link.ticket.get_status_display %}{% endif %}
+          {% if link_form %}<form method="post" action="{% url 'incidents:incident_unlink' incident.pk link.ticket_id %}" data-confirm="Unlink {{ link.ticket.number }} from this incident?" data-confirm-tone="danger" data-confirm-ok="Unlink" data-confirm-title="Unlink ticket">{% csrf_token %}
+            <button class="btn btn-sm btn-ghost tv-danger-ghost" type="submit" aria-label="Unlink {{ link.ticket.number }}" title="Unlink"><i class="icon-unlink" aria-hidden="true"></i></button></form>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {% include "components/empty_state.html" with icon="icon-link" message="No tickets linked yet." hint="Link the tickets users raised about this incident so they can be updated together." %}
+      {% endif %}
+      {% if link_form %}
+      <form method="post" action="{% url 'incidents:incident_link' incident.pk %}" class="tv-inline-form" novalidate>{% csrf_token %}
+        <label class="visually-hidden" for="{{ link_form.ticket_number.id_for_label }}">Ticket number</label>
+        <div class="tv-input-icon flex-grow-1"><i class="icon-link" aria-hidden="true"></i>{{ link_form.ticket_number }}</div>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Link ticket</button>
+        {% for e in link_form.ticket_number.errors %}<div class="tv-field-error w-100"><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</div>{% endfor %}
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="tv-card" aria-labelledby="timelineTitle">
+      <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <h2 class="h3 m-0" id="timelineTitle">Timeline</h2>
+        <div class="tv-segmented" role="group" aria-label="Show timeline" data-activity-filter>
+          <button type="button" class="active" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="talk" aria-pressed="false">Updates <span class="tv-count-inline">{{ update_counts.updates }}</span></button>
+          <button type="button" data-filter="event" aria-pressed="false">Changes <span class="tv-count-inline">{{ update_counts.changes }}</span></button>
+        </div>
+      </div>
+      <ol class="tv-stream" id="activity">
+        {% for u in updates %}
+          {% if u.kind == "comment" %}
+          <li class="tv-stream-msg" data-kind="talk">
+            <span class="tv-avatar tv-avatar-lg" aria-hidden="true">{% if u.author %}{{ u.author|initials }}{% else %}SY{% endif %}</span>
+            <div class="tv-msg">
+              <div class="tv-msg-head"><strong>{% if u.author %}{{ u.author.display_name }}{% else %}{{ u.author_username|default:"System" }}{% endif %}</strong>
+                <span class="tv-badge tv-badge-info"><i class="icon-megaphone" aria-hidden="true"></i> Update</span>
+                <time class="tv-stream-time ms-auto" datetime="{{ u.created_at|date:'c' }}" title="{{ u.created_at|date:'d M Y H:i' }}">{{ u.created_at|ago }}</time></div>
+              <div class="tv-pre tv-prose">{{ u.message }}</div>
+            </div>
+          </li>
+          {% else %}{% with ev=u|incident_event %}
+          <li class="tv-stream-event{% if ev.tone %} tv-tone-{{ ev.tone }}{% endif %}" data-kind="event">
+            <span class="tv-stream-icon"><i class="{{ ev.icon }}" aria-hidden="true"></i></span>
+            <div class="tv-stream-text"><strong>{% if u.author %}{{ u.author.display_name }}{% else %}{{ u.author_username|default:"System"|capfirst }}{% endif %}</strong> {{ ev.text }}</div>
+            <time class="tv-stream-time" datetime="{{ u.created_at|date:'c' }}" title="{{ u.created_at|date:'d M Y H:i' }}">{{ u.created_at|ago }}</time>
+          </li>
+          {% endwith %}{% endif %}
+        {% empty %}<li class="tv-stream-empty">No activity yet.</li>{% endfor %}
+      </ol>
+      {% if update_form %}
+      <form method="post" action="{% url 'incidents:incident_update_add' incident.pk %}" class="tv-composer" id="composer" data-unsaved-guard>
+        {% csrf_token %}
+        <span class="tv-avatar tv-avatar-lg d-none d-sm-inline-flex" aria-hidden="true">{{ request.user|initials }}</span>
+        <div class="tv-composer-box">
+          <label class="visually-hidden" for="{{ update_form.message.id_for_label }}">Post an update</label>
+          {{ update_form.message }}
+          {% for e in update_form.message.errors %}<div class="tv-field-error"><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</div>{% endfor %}
+          <div class="tv-composer-bar">
+            <span class="small text-secondary">Visible to everyone who can see this incident.</span>
+            <button class="btn btn-primary btn-sm ms-auto" type="submit"><i class="icon-send" aria-hidden="true"></i> Post update</button>
+          </div>
+        </div>
+      </form>
+      {% elif incident.is_closed %}
+      <div class="tv-card-foot d-flex gap-2 align-items-center"><i class="icon-lock" aria-hidden="true"></i> This incident is closed. Reopen it to add updates.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="col-xl-4 col-lg-5" aria-label="Incident details and actions">
+    <section class="tv-card mb-4" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
+      <dl class="tv-props">
+        <dt>Status</dt><dd>{% include "incidents/_badges.html" with kind="status" value=incident.status label=incident.get_status_display %}</dd>
+        <dt>Severity</dt><dd>{% include "incidents/_badges.html" with kind="severity" value=incident.severity label=incident.get_severity_display %}</dd>
+        <dt>Affected service</dt><dd>{{ incident.affected_service|or_dash }}</dd>
+        <dt>Owner</dt>
+        <dd class="tv-props-row">
+          {% if incident.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ incident.owner|initials }}</span>{{ incident.owner.display_name }}</span>{% else %}<span class="text-secondary">Unassigned</span>{% endif %}
+          {% if assign_form %}<button class="btn btn-sm btn-ghost tv-props-edit" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel" aria-expanded="{% if assign_form.errors %}true{% else %}false{% endif %}" aria-controls="assignPanel">Change</button>{% endif %}
+        </dd>
+        <dt>Vendor</dt><dd>{% if incident.vendor %}{% if perms.vendors.view_vendor %}<a href="{% url 'vendors:vendor_detail' incident.vendor_id %}">{{ incident.vendor.name }}</a>{% else %}{{ incident.vendor.name }}{% endif %}{% else %}<span class="text-secondary">None</span>{% endif %}</dd>
+        <dt>Reported by</dt><dd>{{ incident.reported_by.display_name }}</dd>
+        <dt>Started</dt><dd class="tv-num">{{ incident.started_at|date:"d M Y, H:i" }}</dd>
+        <dt>{% if incident.is_active %}Duration so far{% else %}Time to resolve{% endif %}</dt><dd class="tv-num">{{ incident.duration|human_duration }}</dd>
+        {% if incident.resolved_at %}<dt>Resolved</dt><dd class="tv-num">{{ incident.resolved_at|date:"d M Y, H:i" }}</dd>{% endif %}
+        {% if incident.closed_at %}<dt>Closed</dt><dd class="tv-num">{{ incident.closed_at|date:"d M Y, H:i" }}</dd>{% endif %}
+      </dl>
+      {% if assign_form %}
+      <div class="collapse{% if assign_form.errors %} show{% endif %}" id="assignPanel">
+        <form method="post" action="{% url 'incidents:incident_assign' incident.pk %}" class="tv-panel-form" novalidate>{% csrf_token %}
+          {% for field in assign_form %}{% include "components/form_field.html" with field=field %}{% endfor %}
+          <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" type="submit">Save</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel">Cancel</button></div>
+        </form>
+      </div>
+      {% endif %}
+    </section>
+
+    {% if status_form %}
+    <section class="tv-card mb-4" aria-labelledby="statusTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="statusTitle">Change status</h2></div>
+      <form method="post" action="{% url 'incidents:incident_status' incident.pk %}" class="tv-card-body" novalidate data-status-form>{% csrf_token %}
+        {% include "components/form_field.html" with field=status_form.status %}
+        <div data-show-for="resolved closed">
+          {% include "components/form_field.html" with field=status_form.resolution_notes %}
+          {% include "components/form_field.html" with field=status_form.root_cause %}
+          {% include "components/form_field.html" with field=status_form.preventive_actions %}
+        </div>
+        <div data-show-for="{% if incident.status == 'resolved' or incident.status == 'closed' %}investigating{% else %}-{% endif %}">{% include "components/form_field.html" with field=status_form.reason %}</div>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Update status</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% incident_kb_panel incident %}
+  </aside>
+</div>
+{% endblock %}

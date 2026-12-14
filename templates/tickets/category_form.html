@@ -1,0 +1,5 @@
+{% extends "components/simple_form_page.html" %}
+{% block list_url %}{% url 'tickets:category_list' %}{% endblock %}
+{% block list_label %}Ticket categories{% endblock %}
+{% block cancel_url %}{% url 'tickets:category_list' %}{% endblock %}
+{% block hint %}Leave the parent empty for a top-level category; choose a parent to make a subcategory.{% endblock %}

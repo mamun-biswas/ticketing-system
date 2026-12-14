@@ -1,0 +1,112 @@
+{% extends "layout/base.html" %}
+{% load kb_tags shell_tags %}
+{% block title %}{{ article.title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'kb:article_list' %}">Knowledge base</a></li>
+  <li><a href="{% url 'kb:article_list' %}?category={{ article.category_id }}">{{ article.category.name }}</a></li>
+  <li><span aria-current="page">{{ article.title|truncatechars:40 }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="min-w-0 tv-readable">
+    <div class="tv-ticket-meta mb-2 mt-0">
+      {% include "knowledge_base/_badges.html" with kind="type" value=article.article_type label=article.get_article_type_display %}
+      {% if article.status != "published" %}{% include "knowledge_base/_badges.html" with kind="status" value=article.status label=article.get_status_display %}{% endif %}
+      {% if article.audience == "staff" %}<span class="tv-badge tv-badge-inactive"><i class="icon-lock" aria-hidden="true"></i> Staff only</span>{% endif %}
+      {% if stale %}<span class="tv-badge tv-badge-warning"><i class="icon-triangle-alert" aria-hidden="true"></i> Review due</span>{% endif %}
+    </div>
+    <h1 class="tv-page-title tv-article-h1">{{ article.title }}</h1>
+    <p class="tv-article-lead">{{ article.summary }}</p>
+    <div class="tv-article-byline">
+      <span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ article.author|initials }}</span>{{ article.author.display_name }}</span>
+      <span>Updated <time datetime="{{ article.updated_at|date:'c' }}">{{ article.updated_at|date:"d M Y" }}</time></span>
+      <span>Version {{ article.version }}</span>
+      {% if article.is_published %}<span><i class="icon-eye" aria-hidden="true"></i> {{ article.view_count }} view{{ article.view_count|pluralize }}</span>{% endif %}
+    </div>
+  </div>
+  {% if can_edit %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'kb:article_edit' article.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit article</a></div>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    {% if article.review_note and article.status == "draft" %}
+    <div class="tv-callout tv-callout-warn mb-4" role="status"><i class="icon-message-square-warning" aria-hidden="true"></i><span><b>Sent back for changes:</b> {{ article.review_note }}</span></div>
+    {% endif %}
+
+    <article class="tv-card mb-4" aria-label="Article">
+      <div class="tv-card-body tv-article-body">
+        <div class="kb-body">{{ article.body|kb_body }}</div>
+        {% if attachments %}
+        <section class="tv-article-files" aria-labelledby="filesTitle">
+          <h2 class="tv-article-files-title" id="filesTitle"><i class="icon-paperclip" aria-hidden="true"></i> Attachments <span class="text-secondary fw-normal tv-num">({{ attachments|length }})</span></h2>
+          <div class="tv-files">{% for a in attachments %}{% url 'kb:attachment_preview' a.pk as preview_url %}{% url 'kb:attachment_download' a.pk as download_url %}{% include "components/attachment_item.html" %}{% endfor %}</div>
+        </section>
+        {% endif %}
+        {% with tags=article.tags|tag_list %}{% if tags %}
+        <div class="tv-article-tags"><span class="small text-secondary me-1">Tags</span>{% for tag in tags %}<a class="tv-tag tv-tag-link" href="{% url 'kb:article_list' %}?tag={{ tag|urlencode }}">{{ tag }}</a>{% endfor %}</div>
+        {% endif %}{% endwith %}
+      </div>
+      {% if can_vote %}
+      <div class="tv-vote">
+        <span class="fw-medium" id="voteLabel">Was this article helpful?</span>
+        <form method="post" action="{% url 'kb:article_vote' article.pk %}" class="d-flex gap-2" aria-labelledby="voteLabel">{% csrf_token %}
+          <button class="btn btn-sm {% if my_vote is True %}btn-success{% else %}btn-outline-secondary{% endif %}" name="helpful" value="yes" type="submit" aria-pressed="{% if my_vote is True %}true{% else %}false{% endif %}"><i class="icon-thumbs-up" aria-hidden="true"></i> Yes</button>
+          <button class="btn btn-sm {% if my_vote is False %}btn-danger{% else %}btn-outline-secondary{% endif %}" name="helpful" value="no" type="submit" aria-pressed="{% if my_vote is False %}true{% else %}false{% endif %}"><i class="icon-thumbs-down" aria-hidden="true"></i> No</button>
+        </form>
+        <span class="small text-secondary ms-auto tv-num">{{ votes.yes }} found it helpful, {{ votes.no }} did not</span>
+      </div>
+      {% endif %}
+    </article>
+
+    {% if related %}
+    <section class="tv-card" aria-labelledby="relatedTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="relatedTitle">Related articles</h2></div>
+      <ul class="tv-linklist">
+        {% for r in related %}
+        <li>
+          <span class="tv-article-type tv-article-type-sm tv-kb-{{ r.article_type }}" aria-hidden="true"><i class="{{ r.article_type|kb_type_icon }}"></i></span>
+          <div class="min-w-0"><a class="tv-row-link" href="{% url 'kb:article_detail' r.pk %}">{{ r.title }}</a><div class="tv-cell-sub">{{ r.summary|truncatechars:110 }}</div></div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="col-xl-4" aria-label="Article details">
+    <section class="tv-card mb-4" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
+      <dl class="tv-props">
+        <dt>Status</dt><dd>{% include "knowledge_base/_badges.html" with kind="status" value=article.status label=article.get_status_display %}</dd>
+        <dt>Category</dt><dd>{{ article.category }}</dd>
+        <dt>Audience</dt><dd>{% if article.audience == "staff" %}Staff only{% else %}Everyone signed in{% endif %}</dd>
+        <dt>Author</dt><dd>{{ article.author.display_name }}</dd>
+        <dt>Last updated</dt><dd class="tv-num">{{ article.updated_at|date:"d M Y H:i" }}, version {{ article.version }}</dd>
+        {% if article.published_at %}<dt>Published</dt><dd class="tv-num">{{ article.published_at|date:"d M Y" }}{% if article.published_by %} by {{ article.published_by.display_name }}{% endif %}</dd>{% endif %}
+        {% if article.review_by %}<dt>Review again by</dt><dd class="tv-num{% if stale %} tv-warn-text{% endif %}">{{ article.review_by|date:"d M Y" }}</dd>{% endif %}
+        <dt>Views</dt><dd class="tv-num">{{ article.view_count }}</dd>
+        {% if usage is not None %}<dt>Used in tickets</dt><dd class="tv-num">{{ usage }}</dd>{% endif %}
+        {% if source_ticket %}<dt>Created from ticket</dt><dd><a href="{% url 'tickets:ticket_detail' source_ticket.pk %}">{{ source_ticket.number }}</a></dd>{% endif %}
+        {% if source_incident %}<dt>Created from incident</dt><dd><a href="{% url 'incidents:incident_detail' source_incident.pk %}">{{ source_incident.number }}</a></dd>{% endif %}
+      </dl>
+      {% if can_history %}<div class="tv-card-foot"><a href="{% url 'kb:article_history' article.pk %}"><i class="icon-history" aria-hidden="true"></i> History ({{ revision_count }} version{{ revision_count|pluralize }})</a></div>{% endif %}
+    </section>
+
+    {% if status_form %}
+    <section class="tv-card" aria-labelledby="publishTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="publishTitle">Publishing</h2></div>
+      <form method="post" action="{% url 'kb:article_status' article.pk %}" class="tv-card-body" novalidate data-status-form>{% csrf_token %}
+        {% include "components/form_field.html" with field=status_form.status %}
+        <div data-show-for="draft">{% include "components/form_field.html" with field=status_form.note %}</div>
+        <button class="btn btn-primary btn-sm" type="submit">Apply</button>
+      </form>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% if attachments %}{% include "components/attachment_preview_modal.html" %}{% endif %}
+{% endblock %}
+{% block extra_js %}{% if attachments %}<script src="{% asset 'js/attachments.js' %}"></script>{% endif %}{% endblock %}

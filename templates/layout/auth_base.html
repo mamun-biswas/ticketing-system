@@ -1,0 +1,10 @@
+{% extends "layout/core.html" %}
+{% load static %}
+{% block body %}
+<div class="tv-auth-wrap">
+  <div class="tv-card tv-auth-card">
+    <a class="tv-auth-brand" href="{% url 'dashboard:home' %}"><img class="tv-seal" src="{% static 'img/titas-logo-128.png' %}" alt="" width="40" height="40"><span>{{ APP_NAME }}</span></a>
+    {% block auth_content %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

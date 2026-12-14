@@ -1,0 +1,52 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="tv-entity tv-entity-lg min-w-0">
+    <span class="tv-entity-mark tv-entity-round" aria-hidden="true">{{ request.user|initials }}</span>
+    <div class="min-w-0">
+      <h1 class="tv-page-title">{{ request.user.display_name }}</h1>
+      <p class="tv-page-sub mt-1">@{{ request.user.username }}{% if request.user.designation %}, {{ request.user.designation }}{% endif %}</p>
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'notifications:settings' %}"><i class="icon-bell" aria-hidden="true"></i> Notification settings</a>
+    <a class="btn btn-outline-secondary" href="{% url 'accounts:password_change' %}"><i class="icon-key-round" aria-hidden="true"></i> Change password</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>{% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Contact details</legend>
+        <p class="tv-form-section-hint">Colleagues and notification emails use these.</p>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.first_name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.last_name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.email %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.phone %}</div>
+        </div>
+      </fieldset>
+      <div class="tv-form-actions">
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Save changes</button>
+      </div>
+    </form>
+  </div>
+  <aside class="col-xl-4" aria-label="Account">
+    <section class="tv-card" aria-labelledby="acctTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="acctTitle">Account</h2></div>
+      <dl class="tv-props">
+        <dt>Username</dt><dd>{{ request.user.username }}</dd>
+        <dt>Employee ID</dt><dd class="tv-num">{{ request.user.employee_id|or_dash }}</dd>
+        <dt>Designation</dt><dd>{{ request.user.designation|or_dash }}</dd>
+        <dt>Department</dt><dd>{{ request.user.department.full_path|or_dash }}</dd>
+        <dt>Roles</dt><dd><div class="tv-chips-static">{% for g in request.user.groups.all %}<span class="tv-tag">{{ g.name }}</span>{% empty %}—{% endfor %}</div></dd>
+      </dl>
+      <div class="tv-card-foot">Department, designation and roles are managed by an administrator.</div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

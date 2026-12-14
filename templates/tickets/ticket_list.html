@@ -1,0 +1,148 @@
+{% extends "layout/base.html" %}
+{% load sla_tags shell_tags %}
+{% block title %}Tickets{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs"><li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><span aria-current="page">{% if scope == "mine" %}My tickets{% else %}Tickets{% endif %}</span></li></ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if scope == "mine" %}My tickets{% else %}Tickets{% endif %}</h1>
+    <p class="tv-page-sub"><span class="tv-num">{{ paginator.count }}</span> ticket{{ paginator.count|pluralize }}{% if has_filters %} match the current view{% endif %}</p>
+  </div>
+  <div class="tv-page-actions">
+    {% if perms.tickets.add_ticket %}<a class="btn btn-primary" href="{% url 'tickets:ticket_create' %}"><i class="icon-plus" aria-hidden="true"></i> New ticket</a>{% endif %}
+  </div>
+</div>
+
+<div class="tv-card" id="ticketResults">
+  {# Quick views #}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+    <nav class="tv-segmented" aria-label="Quick views">
+      {% for key, label, url in scope_links %}<a href="{{ url }}" class="{% if scope == key %}active{% endif %}"{% if scope == key %} aria-current="page"{% endif %} data-loading-link="#ticketTable">{{ label }}</a>{% endfor %}
+    </nav>
+  </div>
+
+  {# Filters #}
+  <form method="get" class="tv-filterbar" data-loading="#ticketTable" aria-label="Filter tickets">
+    <input type="hidden" name="sort" value="{{ sort }}">{% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+    {% if per_page != 20 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    <div class="tv-filter-search">
+      <i class="icon-search" aria-hidden="true"></i>
+      <label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search tickets</label>{{ filter_form.q }}
+    </div>
+    <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#ticketFilterMore" aria-expanded="false" aria-controls="ticketFilterMore">
+      <i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters{% if filter_chips %} <span class="tv-badge tv-badge-planned">{{ filter_chips|length }}</span>{% endif %}
+    </button>
+    <div class="tv-filter-more collapse" id="ticketFilterMore">
+    <label class="visually-hidden" for="{{ filter_form.status.id_for_label }}">Status</label>{{ filter_form.status }}
+    <label class="visually-hidden" for="{{ filter_form.priority.id_for_label }}">Priority</label>{{ filter_form.priority }}
+    <label class="visually-hidden" for="{{ filter_form.assignee.id_for_label }}">Assignee</label>{{ filter_form.assignee }}
+    {# UI/UX audit L9: the less used filters live behind "More filters" on every width; the badge counts those that are set. #}
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#ticketFilterExtra" aria-expanded="{% if extra_open %}true{% else %}false{% endif %}" aria-controls="ticketFilterExtra">
+      <i class="icon-list-filter" aria-hidden="true"></i> More filters{% if extra_filter_count %} <span class="tv-badge tv-badge-planned">{{ extra_filter_count }}</span>{% endif %}
+    </button>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Apply</button>
+    <div class="tv-filter-extra collapse{% if extra_open %} show{% endif %}" id="ticketFilterExtra">
+    <label class="visually-hidden" for="{{ filter_form.category.id_for_label }}">Category</label>{{ filter_form.category }}
+    <label class="visually-hidden" for="{{ filter_form.subcategory.id_for_label }}">Subcategory</label>{{ filter_form.subcategory }}
+    {% if filter_form.vendor %}<label class="visually-hidden" for="{{ filter_form.vendor.id_for_label }}">Vendor</label>{{ filter_form.vendor }}{% endif %}
+    {% if filter_form.department %}<label class="visually-hidden" for="{{ filter_form.department.id_for_label }}">Requester department</label>{{ filter_form.department }}{% endif %}
+    <div class="dropdown">
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+        <i class="icon-calendar" aria-hidden="true"></i> Created{% if filter_form.created_from.value or filter_form.created_to.value %} <span class="tv-badge tv-badge-planned">set</span>{% endif %}
+      </button>
+      <div class="dropdown-menu tv-dropdown-panel">
+        <div class="mb-2"><label class="form-label" for="{{ filter_form.created_from.id_for_label }}">From</label>{{ filter_form.created_from }}</div>
+        <div class="mb-3"><label class="form-label" for="{{ filter_form.created_to.id_for_label }}">To</label>{{ filter_form.created_to }}</div>
+        <button class="btn btn-sm btn-primary w-100" type="submit">Apply dates</button>
+      </div>
+    </div>
+    </div>
+  </form>
+  {% if filter_form.errors %}<div class="alert alert-danger m-3 mb-0" role="alert">{% for field in filter_form %}{% for e in field.errors %}<div>{{ field.label }}: {{ e }}</div>{% endfor %}{% endfor %}</div>{% endif %}
+
+  {# Active filter chips #}
+  {% if filter_chips %}
+  <div class="tv-chips" aria-label="Active filters">
+    <span class="small text-secondary me-1">Filtered by</span>
+    {% for label, value, url in filter_chips %}<span class="tv-chip"><b>{{ label }}:</b> {{ value }}<a href="{{ url }}" aria-label="Remove filter {{ label }}: {{ value }}" title="Remove filter"><i class="icon-x" aria-hidden="true"></i></a></span>{% endfor %}
+    <a class="btn btn-sm btn-ghost ms-auto" href="{% url 'tickets:ticket_list' %}{% if scope %}?scope={{ scope }}{% endif %}">Clear all</a>
+  </div>
+  {% endif %}
+
+  {% sla_info_map tickets as sla_map %}
+  <div id="ticketTable">
+  {% if tickets %}
+  {% if bulk %}{% include "tickets/_bulk_bar.html" %}{% endif %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Tickets, sorted by {{ sort|cut:"-" }}{% if sort|first == "-" %} (descending){% endif %}</caption>
+      <thead><tr>
+        {% if bulk %}<th scope="col" class="tv-col-check"><label class="tv-check-hit"><input class="form-check-input" type="checkbox" id="bulkAll" data-bulk-all><span class="visually-hidden">Select all tickets on this page</span></label></th>{% endif %}
+        {% include "components/sort_th.html" with key="number" label="Ticket" url=sort_urls.number sort=sort target="#ticketTable" %}
+        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#ticketTable" %}
+        {% include "components/sort_th.html" with key="priority" label="Priority" url=sort_urls.priority sort=sort target="#ticketTable" %}
+        {% if perms.sla.view_ticketsla %}<th scope="col" class="d-none d-md-table-cell">SLA · due</th>{% endif %}
+        <th scope="col" class="d-none d-lg-table-cell">Assignee</th>
+        <th scope="col" class="d-none d-xl-table-cell">Requester</th>
+        {% if not request.user.vendor_id %}<th scope="col" class="d-none d-xxl-table-cell">Vendor</th>{% endif %}
+        {% include "components/sort_th.html" with key="created" label="Created" url=sort_urls.created sort=sort cls="d-none d-md-table-cell" target="#ticketTable" %}
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>
+      {% for t in tickets %}{% with info=sla_map|lookup:t.pk %}
+      <tr>
+        {% if bulk %}<td class="tv-col-check"><label class="tv-check-hit"><input class="form-check-input" type="checkbox" name="ids" value="{{ t.pk }}" form="bulkForm" data-bulk-item><span class="visually-hidden">Select {{ t.number }}</span></label></td>{% endif %}
+        <td class="tv-col-main">
+          {# phase 3: two lines - reference and category on one quiet line, then the title #}
+          <div class="tv-row-ref"><span class="tv-ref">{{ t.number }}</span><span class="tv-sep" aria-hidden="true">·</span><span class="tv-row-cat">{{ t.category.name }}{% if t.subcategory %} › {{ t.subcategory.name }}{% endif %}</span></div>
+          <a class="tv-row-link" href="{% url 'tickets:ticket_detail' t.pk %}">{{ t.title|truncatechars:80 }}</a>
+          {# Phones and small tablets: the SLA and Assignee columns are hidden there, so their facts move under the title (UI/UX audit H4). #}
+          <div class="tv-row-meta d-lg-none">
+            {% if info and info.state != 'running' and info.state != 'met' %}<span class="d-md-none"><span class="visually-hidden">Service level: </span>{% include "sla/_state_badge.html" with state=info.state %}{% if info.due %} <span class="tv-cell-sub d-inline tv-num">due {{ info.due|date:"d M, H:i" }}</span>{% endif %}</span>{% endif %}
+            <span class="tv-cell-sub d-inline"><i class="icon-user" aria-hidden="true"></i> {% if t.assignee %}<span class="visually-hidden">Assignee: </span>{{ t.assignee.display_name }}{% if t.assignee.vendor_id %} ({{ t.assignee.vendor.name }}){% endif %}{% else %}Unassigned{% endif %}</span>
+          </div>
+        </td>
+        <td>{% include "tickets/_badges.html" with kind="status" value=t.status label=t.get_status_display %}</td>
+        <td><span class="tv-prio tv-prio-{{ t.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ t.get_priority_display }}</span></td>
+        {% if perms.sla.view_ticketsla %}<td class="d-none d-md-table-cell text-nowrap">
+          {% if info %}{% include "sla/_state_badge.html" with state=info.state %}
+            {% if info.due %}<div class="tv-cell-sub tv-num" title="{{ info.due|date:'d M Y H:i' }}">Due {{ info.due|date:"d M, H:i" }}</div>{% elif info.paused and info.state != 'met' %}<div class="tv-cell-sub">Clock paused</div>{% endif %}
+          {% else %}<span class="text-secondary">—</span>{% endif %}</td>{% endif %}
+        <td class="d-none d-lg-table-cell text-nowrap">
+          {% if t.assignee %}<span class="d-inline-flex align-items-center gap-2"><span class="tv-avatar" aria-hidden="true">{{ t.assignee|initials }}</span><span class="small">{{ t.assignee.display_name }}{% if t.assignee.vendor_id %}<span class="tv-cell-sub d-block">{{ t.assignee.vendor.name }}</span>{% endif %}</span></span>
+          {% else %}<span class="small text-secondary">Unassigned</span>{% endif %}
+        </td>
+        <td class="d-none d-xl-table-cell text-nowrap"><div class="small">{{ t.requester.display_name }}</div>{% if t.requester.department and not request.user.vendor_id %}<div class="tv-cell-sub">{{ t.requester.department.name }}</div>{% endif %}</td>
+        {% if not request.user.vendor_id %}<td class="d-none d-xxl-table-cell small text-nowrap">{{ t.vendor.name|or_dash }}</td>{% endif %}
+        <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num" title="{{ t.created_at|date:'d M Y H:i' }}">{{ t.created_at|date:"d M Y" }}</div><div class="tv-cell-sub">{{ t.created_at|ago }}</div></td>
+        <td class="text-end tv-col-actions">
+          <div class="dropdown">
+            <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ t.number }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'tickets:ticket_detail' t.pk %}"><i class="icon-eye" aria-hidden="true"></i> Open ticket</a></li>
+              {% if perms.tickets.change_ticket and not t.is_closed %}<li><a class="dropdown-item" href="{% url 'tickets:ticket_edit' t.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit details</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>
+      {% endwith %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/table_foot.html" with noun="ticket" target="#ticketTable" %}
+  {% elif has_filters %}
+    {% url 'tickets:ticket_list' as clear_url %}
+    {% include "components/empty_state.html" with icon="icon-search-x" message="No tickets match your filters" hint="Try a different search or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% elif perms.tickets.add_ticket %}
+    {% url 'tickets:ticket_create' as create_url %}
+    {% include "components/empty_state.html" with icon="icon-ticket" message="No tickets yet" hint="Tickets you raise or work on will appear here." action_url=create_url action_label="New ticket" action_icon="icon-plus" %}
+  {% else %}
+    {% include "components/empty_state.html" with icon="icon-ticket" message="No tickets yet" hint="Tickets you may see will appear here." %}
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

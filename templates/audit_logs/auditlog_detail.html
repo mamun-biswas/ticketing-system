@@ -1,0 +1,55 @@
+{% extends "layout/base.html" %}
+{% load audit_tags shell_tags %}
+{% block title %}Audit entry #{{ log.pk }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'audit_logs:log_list' %}">Audit log</a></li>
+  <li><span aria-current="page">Entry #{{ log.pk }}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div class="min-w-0">
+    <div class="tv-ticket-ref"><span class="tv-ref">#{{ log.pk }}</span><span class="text-secondary">{{ log.created_at|date:"d M Y H:i:s" }}, {{ log.created_at|ago }}</span></div>
+    <h1 class="tv-page-title">{{ log.object_repr|default:"Audit entry" }}</h1>
+    <div class="tv-ticket-meta">
+      <span class="tv-badge tv-badge-{{ log.action|audit_kind }}"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i> {{ log.get_action_display }}</span>
+      {% if log.content_type %}<span class="small text-secondary">{{ log.content_type.app_label }}, {{ log.content_type.model }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="tv-page-actions">
+    {% if log.content_type and log.object_id %}<a class="btn btn-ghost" href="{% url 'audit_logs:log_list' %}?model={{ log.content_type_id }}&amp;object_id={{ log.object_id }}"><i class="icon-history" aria-hidden="true"></i> All entries for this record</a>{% endif %}
+  </div>
+</div>
+<div class="row g-4">
+  <div class="col-xl-8 min-w-0">
+    <section class="tv-card" aria-labelledby="changesTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="changesTitle">Changes</h2></div>
+      {% if rows %}
+      <div class="table-responsive">
+        <table class="table tv-table tv-diff align-middle mb-0">
+          <caption class="visually-hidden">Field values before and after</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+          <tbody>{% for field, old, new in rows %}<tr><th scope="row" class="fw-medium">{{ field }}</th><td>{% if old == "—" %}<span class="text-secondary">—</span>{% else %}<span class="tv-diff-old"><span class="visually-hidden">Before: </span>{{ old }}</span>{% endif %}</td><td>{% if new == "—" %}<span class="text-secondary">—</span>{% else %}<span class="tv-diff-new"><span class="visually-hidden">After: </span>{{ new }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}<div class="tv-card-body text-secondary">No field details were recorded for this action.</div>{% endif %}
+    </section>
+  </div>
+  <aside class="col-xl-4" aria-label="Entry details">
+    <section class="tv-card" aria-labelledby="propsTitle">
+      <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
+      <dl class="tv-props">
+        <dt>Actor</dt><dd>{% if log.actor_username %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ log.actor_username|initials }}</span>{{ log.actor_username }}</span>{% else %}System{% endif %}</dd>
+        <dt>Action</dt><dd>{{ log.get_action_display }}</dd>
+        <dt>Record</dt><dd>{{ log.object_repr|or_dash }}{% if log.object_id %} <span class="text-secondary small">(ID {{ log.object_id }})</span>{% endif %}</dd>
+        <dt>Source</dt><dd>{{ log.get_source_display }}</dd>
+        <dt>IP address</dt><dd class="tv-num">{{ log.ip_address|or_dash }}</dd>
+        <dt>Browser</dt><dd class="small text-break">{{ log.user_agent|or_dash }}</dd>
+      </dl>
+      <div class="tv-card-foot"><i class="icon-lock" aria-hidden="true"></i> Audit entries cannot be changed or deleted.</div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

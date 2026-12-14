@@ -1,0 +1,33 @@
+{% extends "layout/base.html" %}
+{% load shell_tags %}
+{% block title %}History - {{ article.title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'kb:article_list' %}">Knowledge base</a></li>
+  <li><a href="{% url 'kb:article_detail' article.pk %}">{{ article.title|truncatechars:30 }}</a></li>
+  <li><span aria-current="page">History</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">History</h1><p class="tv-page-sub">{{ article.title }}: {{ revisions|length }} version{{ revisions|length|pluralize }}. Each saved change to the title, summary or text is kept.</p></div>
+</div>
+<section class="tv-card tv-readable-wide" aria-label="Versions">
+  <ol class="tv-stream tv-versions">
+    {% for r in revisions %}
+    <li class="tv-stream-event{% if r.version == article.version %} tv-tone-ok{% endif %}">
+      <span class="tv-stream-icon"><i class="{% if r.version == article.version %}icon-circle-check{% else %}icon-git-commit-horizontal{% endif %}" aria-hidden="true"></i></span>
+      <div class="tv-stream-text">
+        <div><b>v{{ r.version }}</b>{% if r.version == article.version %} <span class="tv-badge tv-badge-done">Current</span>{% endif %} <span class="text-secondary">by</span> <strong>{{ r.edited_by_username|or_dash }}</strong></div>
+        {% if r.change_note %}<div class="tv-cell-sub">{{ r.change_note }}</div>{% endif %}
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <time class="tv-stream-time" datetime="{{ r.created_at|date:'c' }}">{{ r.created_at|date:"d M Y H:i" }}</time>
+        <a class="btn btn-sm btn-ghost" href="{% url 'kb:article_revision' article.pk r.version %}">View</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

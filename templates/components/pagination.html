@@ -1,0 +1,17 @@
+{% comment %}Usage: {% include "components/pagination.html" with page_obj=page_obj querystring=querystring target="#table" %} - target (optional) dims that element while the next page loads.
+   Visual refinement phase 3: page numbers (first, last, current +/- 1, gaps as an ellipsis) with the current page filled; on phones only
+   previous / current / next are shown.{% endcomment %}
+{% load shell_tags %}{% if page_obj.paginator.num_pages > 1 %}
+<nav class="{% if inline %}tv-pager{% else %}tv-table-foot{% endif %}" aria-label="Pagination">
+  <span class="tv-pager-count tv-num">{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</span>
+  <ul class="pagination pagination-sm mb-0">
+    {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Previous page"{% if target %} data-loading-link="{{ target }}"{% endif %}><i class="icon-chevron-left" aria-hidden="true"></i></a></li>
+    {% else %}<li class="page-item disabled"><span class="page-link" aria-hidden="true"><i class="icon-chevron-left"></i></span></li>{% endif %}
+    {% for n in page_obj|page_window %}{% if n is None %}<li class="page-item disabled tv-page-gap" aria-hidden="true"><span class="page-link">…</span></li>
+    {% elif n == page_obj.number %}<li class="page-item active" aria-current="page"><span class="page-link tv-num"><span class="visually-hidden">Page </span>{{ n }}<span class="visually-hidden"> of {{ page_obj.paginator.num_pages }}</span></span></li>
+    {% else %}<li class="page-item tv-page-num"><a class="page-link tv-num" href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ n }}" aria-label="Page {{ n }}"{% if target %} data-loading-link="{{ target }}"{% endif %}>{{ n }}</a></li>{% endif %}{% endfor %}
+    {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.next_page_number }}" aria-label="Next page"{% if target %} data-loading-link="{{ target }}"{% endif %}><i class="icon-chevron-right" aria-hidden="true"></i></a></li>
+    {% else %}<li class="page-item disabled"><span class="page-link" aria-hidden="true"><i class="icon-chevron-right"></i></span></li>{% endif %}
+  </ul>
+</nav>
+{% endif %}

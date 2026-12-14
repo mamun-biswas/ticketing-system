@@ -1,0 +1,62 @@
+{% extends "layout/base.html" %}
+{% block title %}Knowledge categories{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div><h1 class="tv-page-title">Knowledge categories</h1><p class="tv-page-sub">Two levels. Deactivate instead of deleting; articles keep their category.</p></div>
+  <div class="tv-page-actions">
+    <a class="btn btn-ghost" href="{% url 'kb:article_list' %}"><i class="icon-book-open-text" aria-hidden="true"></i> Articles</a>
+    {% if perms.knowledge_base.add_kbcategory %}<a class="btn btn-primary" href="{% url 'kb:category_create' %}"><i class="icon-plus" aria-hidden="true"></i> New category</a>{% endif %}
+  </div>
+</div>
+<div class="tv-card">
+  {% if categories %}
+  <div class="table-responsive">
+    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+      <caption class="visually-hidden">Knowledge categories and their subcategories</caption>
+      <thead><tr><th scope="col">Category</th><th scope="col" class="d-none d-md-table-cell text-end">Articles</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {% for c in categories %}
+        <tr class="tv-cat-parent{% if not c.is_active %} tv-row-muted{% endif %}">
+          <td class="tv-col-main"><div class="d-flex gap-2 align-items-center"><i class="icon-folder text-secondary" aria-hidden="true"></i><span class="fw-medium">{{ c.name }}</span></div>{% if c.description %}<div class="tv-cell-sub">{{ c.description }}</div>{% endif %}</td>
+          <td class="d-none d-md-table-cell text-end tv-num">{{ c.article_total }}</td>
+          <td>{% if c.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+          <td class="text-end tv-col-actions">{% if perms.knowledge_base.add_kbcategory or perms.knowledge_base.change_kbcategory %}
+            <div class="dropdown">
+              <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ c.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                {% if perms.knowledge_base.add_kbcategory %}<li><a class="dropdown-item" href="{% url 'kb:category_create' %}?parent={{ c.pk }}"><i class="icon-folder-plus" aria-hidden="true"></i> Add subcategory</a></li>{% endif %}
+                {% if perms.knowledge_base.change_kbcategory %}
+                <li><a class="dropdown-item" href="{% url 'kb:category_update' c.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+                <li><form method="post" action="{% url 'kb:category_toggle' c.pk %}" data-confirm="{% if c.is_active %}Deactivate {{ c.name }}?{% else %}Reactivate {{ c.name }}?{% endif %}" {% if c.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Reactivate"{% endif %}>{% csrf_token %}
+                  <button class="dropdown-item{% if c.is_active %} text-danger{% endif %}" type="submit">{% if c.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+                {% endif %}
+              </ul>
+            </div>{% endif %}
+          </td>
+        </tr>
+        {% for s in c.children.all %}
+        <tr class="tv-cat-child{% if not s.is_active %} tv-row-muted{% endif %}">
+          <td class="tv-col-main"><div class="d-flex gap-2 align-items-center"><i class="icon-corner-down-right text-secondary" aria-hidden="true"></i><span>{{ s.name }}</span><span class="visually-hidden">(subcategory of {{ c.name }})</span></div></td>
+          <td class="d-none d-md-table-cell text-end text-secondary">—</td>
+          <td>{% if s.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+          <td class="text-end tv-col-actions">{% if perms.knowledge_base.change_kbcategory %}
+            <div class="dropdown">
+              <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ s.name }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="{% url 'kb:category_update' s.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>
+                <li><form method="post" action="{% url 'kb:category_toggle' s.pk %}" data-confirm="{% if s.is_active %}Deactivate {{ s.name }}?{% else %}Reactivate {{ s.name }}?{% endif %}" {% if s.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Reactivate"{% endif %}>{% csrf_token %}
+                  <button class="dropdown-item{% if s.is_active %} text-danger{% endif %}" type="submit">{% if s.is_active %}<i class="icon-circle-pause" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-circle-play" aria-hidden="true"></i> Activate{% endif %}</button></form></li>
+              </ul>
+            </div>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-tags" message="No categories defined." hint="Group articles so people can browse them." %}
+  {% endif %}
+</div>
+{% endblock %}

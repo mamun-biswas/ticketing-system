@@ -1,0 +1,6 @@
+{% if perms.audit_logs.view_auditlog and perms.audit_logs.view_loginhistory %}
+<nav class="tv-tabs" aria-label="Audit records">
+  <a href="{% url 'audit_logs:log_list' %}"{% if active == "log" %} class="active" aria-current="page"{% endif %}><i class="icon-scroll-text" aria-hidden="true"></i> Audit log</a>
+  <a href="{% url 'audit_logs:login_list' %}"{% if active == "login" %} class="active" aria-current="page"{% endif %}><i class="icon-log-in" aria-hidden="true"></i> Login history</a>
+</nav>
+{% endif %}

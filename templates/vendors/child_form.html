@@ -1,0 +1,161 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  {% if perms.vendors.view_vendor %}<li><a href="{% url 'vendors:vendor_list' %}">Vendors</a></li>{% endif %}
+  {% if parent_vendor and perms.vendors.view_vendor %}<li><a href="{% url 'vendors:vendor_detail' parent_vendor.pk %}">{{ parent_vendor.name }}</a></li>
+  {% elif object and record_label == "vendor" %}<li><a href="{% url 'vendors:vendor_detail' object.pk %}">{{ object.name }}</a></li>{% endif %}
+  <li><span aria-current="page">{% if object %}Edit {{ record_label }}{% elif record_label == "document" %}Upload document{% else %}New {{ record_label }}{% endif %}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header">
+  <div>
+    <h1 class="tv-page-title">{% if object %}Edit {{ record_label }}{% elif record_label == "document" %}Upload a document{% else %}New {{ record_label }}{% endif %}</h1>
+    <p class="tv-page-sub">{% if parent_vendor %}For {{ parent_vendor.name }}{% if object %}: {{ object }}{% endif %}.{% elif object %}{{ object.name }}{% else %}Add a company that supplies systems or services.{% endif %}</p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" {% if form.is_multipart %}enctype="multipart/form-data"{% endif %} data-loading data-unsaved-guard>
+      {% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+
+      {% if record_label == "vendor" %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Company</legend>
+        <div class="row g-3">
+          <div class="col-md-8">{% include "components/form_field.html" with field=form.name %}</div>
+          <div class="col-md-4">{% include "components/form_field.html" with field=form.status %}</div>
+        </div>
+        <div class="row g-3"><div class="col-md-8">{% include "components/form_field.html" with field=form.registration_no %}</div></div>
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">How to reach them</legend>
+        <p class="tv-form-section-hint">Office details. Named people go under contact persons on the vendor page.</p>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.email %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.phone %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.website %}
+        {% include "components/form_field.html" with field=form.address %}
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Notes <span class="tv-optional">Optional</span></legend>
+        {% include "components/form_field.html" with field=form.notes hide_label=True %}
+      </fieldset>
+
+      {% elif record_label == "contact" %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Person</legend>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.designation %}</div>
+        </div>
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Reach them</legend>
+        <p class="tv-form-section-hint">Give at least a phone number or an email address.</p>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.phone %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.email %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.is_primary %}
+        {% include "components/form_field.html" with field=form.is_active %}
+      </fieldset>
+
+      {% elif record_label == "contract" %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Agreement</legend>
+        <div class="row g-3">
+          <div class="col-md-4">{% include "components/form_field.html" with field=form.contract_no %}</div>
+          <div class="col-md-8">{% include "components/form_field.html" with field=form.title %}</div>
+        </div>
+        <div class="row g-3"><div class="col-md-4">{% include "components/form_field.html" with field=form.status %}</div></div>
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Period and value</legend>
+        <p class="tv-form-section-hint">Active contracts warn 30 days before they end.</p>
+        <div class="row g-3">
+          <div class="col-sm-6">{% include "components/form_field.html" with field=form.start_date %}</div>
+          <div class="col-sm-6">{% include "components/form_field.html" with field=form.end_date %}</div>
+          <div class="col-sm-8">{% include "components/form_field.html" with field=form.value %}</div>
+          <div class="col-sm-4">{% include "components/form_field.html" with field=form.currency %}</div>
+        </div>
+      </fieldset>
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Description <span class="tv-optional">Optional</span></legend>
+        {% include "components/form_field.html" with field=form.description hide_label=True %}
+      </fieldset>
+
+      {% elif record_label == "document" %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Document</legend>
+        {% include "components/form_field.html" with field=form.title %}
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.doc_type %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.contract %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.description %}
+        {% if form.is_confidential %}{% include "components/form_field.html" with field=form.is_confidential %}{% endif %}
+      </fieldset>
+      {% if form.file %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">File</legend>
+        <div class="mb-4">
+          <label class="visually-hidden" for="{{ form.file.id_for_label }}">File</label>
+          <div class="tv-dropzone{% if form.file.errors %} is-invalid{% endif %}" data-dropzone>
+            {{ form.file }}
+            <span class="tv-dropzone-icon" aria-hidden="true"><i class="icon-upload"></i></span>
+            <span class="tv-dropzone-text"><strong data-dropzone-label>Choose a file</strong> <span class="tv-dropzone-or">or drag it here</span>
+              <span class="tv-dropzone-hint">{{ form.file.help_text }}</span></span>
+          </div>
+          {% if form.file.errors %}<div class="tv-field-error" id="{{ form.file.auto_id }}_error">{% for e in form.file.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
+        </div>
+      </fieldset>
+      {% endif %}
+
+      {% else %}
+      <fieldset class="tv-form-section">
+        {% for field in form %}{% include "components/form_field.html" with field=field %}{% endfor %}
+      </fieldset>
+      {% endif %}
+
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span>
+          {% if object %}Save changes{% elif record_label == "document" %}Upload document{% else %}Add {{ record_label }}{% endif %}</button>
+      </div>
+    </form>
+  </div>
+
+  <aside class="col-xl-4" aria-label="Help">
+    <div class="tv-card tv-tips">
+      {% if record_label == "document" %}
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-shield-check" aria-hidden="true"></i> How documents are protected</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-lock" aria-hidden="true"></i><span><b>Confidential</b> documents are visible only to people allowed to see them.</span></li>
+        <li><i class="icon-download" aria-hidden="true"></i><span><b>Every download</b> is recorded in the audit log.</span></li>
+        <li><i class="icon-archive" aria-hidden="true"></i><span><b>Archive</b> instead of deleting; archived files stay on record.</span></li>
+      </ul>
+      {% elif record_label == "contract" %}
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Contract tips</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-file-pen" aria-hidden="true"></i><span><b>Draft</b> until signed; <b>Active</b> contracts count towards the vendor's running contracts.</span></li>
+        <li><i class="icon-hourglass" aria-hidden="true"></i><span>An active contract past its end date shows as <b>Expired</b>.</span></li>
+        <li><i class="icon-upload" aria-hidden="true"></i><span>Upload the signed copy on the vendor page and link it to this contract.</span></li>
+      </ul>
+      {% else %}
+      <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-lightbulb" aria-hidden="true"></i> Good to know</h2></div>
+      <ul class="tv-tips-list">
+        <li><i class="icon-history" aria-hidden="true"></i><span>Every change is recorded in the audit log with who made it.</span></li>
+        <li><i class="icon-archive" aria-hidden="true"></i><span>Records are deactivated, never deleted, so history stays complete.</span></li>
+        {% if record_label == "contact" %}<li><i class="icon-star" aria-hidden="true"></i><span>One <b>primary</b> contact per vendor; choosing a new one replaces the old.</span></li>{% endif %}
+      </ul>
+      {% endif %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

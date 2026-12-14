@@ -1,0 +1,32 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}
+<ol class="tv-crumbs">
+  <li><a href="{% url 'dashboard:home' %}" class="tv-crumb-home" aria-label="Home" title="Home"><i class="icon-house" aria-hidden="true"></i></a></li>
+  <li><a href="{% url 'kb:category_list' %}">Knowledge categories</a></li>
+  <li><span aria-current="page">{% if object %}Edit{% else %}New category{% endif %}</span></li>
+</ol>
+{% endblock %}
+{% block content %}
+<div class="tv-page-header"><div><h1 class="tv-page-title">{{ title }}</h1><p class="tv-page-sub">Leave the parent empty for a top-level category.</p></div></div>
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="post" novalidate class="tv-card" data-loading data-unsaved-guard>{% csrf_token %}
+      {% include "components/form_errors.html" with form=form %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">Category</legend>
+        <div class="row g-3">
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.name %}</div>
+          <div class="col-md-6">{% include "components/form_field.html" with field=form.parent %}</div>
+        </div>
+        {% include "components/form_field.html" with field=form.description %}
+        {% include "components/form_field.html" with field=form.is_active %}
+      </fieldset>
+      <div class="tv-form-actions">
+        <a class="btn btn-outline-secondary" href="{% url 'kb:category_list' %}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
