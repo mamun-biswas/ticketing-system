@@ -70,6 +70,8 @@ AUTHENTICATION_BACKENDS = ["apps.accounts.backends.HardenedModelBackend"]
 AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
+    # First, so it times everything below it; off unless SLOW_REQUEST_MS is set (Phase 4 monitoring).
+    "apps.common.middleware.SlowRequestLogMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Serves /static/ efficiently in production (compressed, cached); no separate web server needed.
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -82,6 +84,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.accounts.middleware.IdleSessionTimeoutMiddleware",
+    # After an administrator set the password: nothing else before the person chose an own one (audit SEC-015).
+    "apps.accounts.middleware.PasswordChangeRequiredMiddleware",
     # Keep last: one transaction around the view for saving requests only (see the module docstring).
     "apps.common.middleware.WriteRequestTransactionMiddleware",
 ]
@@ -120,6 +124,13 @@ if DB_ENGINE == "postgresql":
             "PASSWORD": os.environ.get("DB_PASSWORD", ""),
             "HOST": os.environ.get("DB_HOST", "localhost"),
             "PORT": os.environ.get("DB_PORT", "5432"),
+            # Phase 4 (Dec 2026): DB_CONN_MAX_AGE > 0 keeps each server thread's connection open between requests
+            # (0 = a new connection per request, as before). Connections in use = server processes x SERVER_THREADS
+            # + job runner + tools; keep that below PostgreSQL's max_connections. Health checks replace broken ones.
+            "CONN_MAX_AGE": max(0, env_int("DB_CONN_MAX_AGE", 0)),
+            "CONN_HEALTH_CHECKS": True,
+            # Give up after DB_CONNECT_TIMEOUT seconds when the database server cannot be reached (instead of waiting).
+            "OPTIONS": {"connect_timeout": max(1, env_int("DB_CONNECT_TIMEOUT", 10))},
         }
     }
 elif DB_ENGINE == "sqlite":
@@ -156,6 +167,7 @@ DATABASES["default"]["ATOMIC_REQUESTS"] = False
 
 # Minimum password length for every password set in the application (new user, password change, reset by an
 # administrator). Owner decision Dec 2026: 8 characters (was 10). The other validators still apply.
+# (VAPT F-05 noted 12 as an option; the owner chose to keep 8.)
 PASSWORD_MIN_LENGTH = 8
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -189,7 +201,9 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
-MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # enforced by apps/common/uploads.validate_upload (vendor documents)
+MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # validate_upload's fallback when a caller gives no limit (no caller does now)
+# Vendor documents: size per file (owner request 14 Dec 2026: 25 MB, was 10 MB = MAX_UPLOAD_SIZE_BYTES).
+VENDOR_DOCUMENT_MAX_BYTES = env_int("VENDOR_DOCUMENT_MAX_MB", 25) * 1024 * 1024
 # Ticket attachments (new ticket and comments): per-file limit and files per submission.
 TICKET_ATTACHMENT_MAX_BYTES = env_int("TICKET_ATTACHMENT_MAX_MB", 25) * 1024 * 1024
 TICKET_ATTACHMENT_MAX_FILES = env_int("TICKET_ATTACHMENT_MAX_FILES", 10)
@@ -204,6 +218,16 @@ KB_ATTACHMENT_MAX_PER_ARTICLE = env_int("KB_ATTACHMENT_MAX_PER_ARTICLE", 20)
 # "off", or the full path to soffice/soffice.exe); otherwise a built-in simplified preview is used.
 PREVIEW_LIBREOFFICE = os.environ.get("PREVIEW_LIBREOFFICE", "auto").strip() or "auto"
 PREVIEW_CONVERT_TIMEOUT = env_int("PREVIEW_CONVERT_TIMEOUT", 90)
+# At most this many LibreOffice conversions run at the same time per server process; a preview that cannot start
+# within PREVIEW_QUEUE_WAIT seconds shows the built-in simplified preview instead (audit PERF-006, Dec 2026).
+PREVIEW_MAX_CONVERSIONS = max(1, env_int("PREVIEW_MAX_CONVERSIONS", 2))
+PREVIEW_QUEUE_WAIT = max(0, env_int("PREVIEW_QUEUE_WAIT", 15))
+# Limits against crafted or huge Office files for both previews (audit SEC-009, Dec 2026): largest XML part
+# (5 MB = about 1,000 pages of Word text), largest unpacked .docx/.xlsx/.pptx, and how many built-in previews (they run
+# inside the server process) may run at the same time. Larger files can always be downloaded.
+PREVIEW_MAX_PART_MB = max(1, env_int("PREVIEW_MAX_PART_MB", 5))
+PREVIEW_MAX_UNZIPPED_MB = max(1, env_int("PREVIEW_MAX_UNZIPPED_MB", 100))
+PREVIEW_MAX_BUILTIN = max(1, env_int("PREVIEW_MAX_BUILTIN", 2))
 # pdf.js ships ES modules (.mjs) and WebAssembly: make sure every Python/OS serves them with the right type.
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/wasm", ".wasm")
@@ -244,9 +268,13 @@ if CSP_MODE not in {"enforce", "report-only", "off"}:
 
 # HTTPS (switch on only when the site is really served over HTTPS - see docs/DEPLOYMENT.md)
 SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", False)
+# HSTS (VAPT F-03). Left off by default (0) on purpose: turn it on a week or two after go-live, once HTTPS
+# is stable for everyone, by setting DJANGO_HSTS_SECONDS=31536000. When it is on, includeSubDomains and
+# preload default to on too, so the administrator flips a single switch; either can still be overridden.
 SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 0)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS", False)
-SECURE_HSTS_PRELOAD = env_bool("DJANGO_HSTS_PRELOAD", False)
+_hsts_on = SECURE_HSTS_SECONDS > 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS", _hsts_on)
+SECURE_HSTS_PRELOAD = env_bool("DJANGO_HSTS_PRELOAD", _hsts_on)
 # Behind IIS/nginx that terminates HTTPS and sets X-Forwarded-Proto
 if env_bool("DJANGO_BEHIND_HTTPS_PROXY", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -297,6 +325,12 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", f"{APP_NAME} <noreply@
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000").rstrip("/")
 NOTIFICATION_SUBJECT_PREFIX = os.environ.get("NOTIFICATION_SUBJECT_PREFIX", "[Titas Gas Ticketing] ").rstrip() + " "
 NOTIFICATION_EMAIL_MAX_ATTEMPTS = 5
+# "New ticket" goes only to the ticket assigners of the category's handling departments (set on the category form);
+# False = every assigner, as before (the rollback switch of docs/NEW_TICKET_NOTIFICATION_RECIPIENTS.md).
+NEW_TICKET_ALERTS_BY_DEPARTMENT = env_bool("NEW_TICKET_ALERTS_BY_DEPARTMENT", True)
+# E-mails sent over one mail-server connection before it is closed and a new one opened (load test 15 Dec 2026: one
+# connection per e-mail before). 1 = the previous behaviour.
+NOTIFICATION_EMAIL_BATCH_SIZE = max(1, env_int("NOTIFICATION_EMAIL_BATCH_SIZE", 100))
 
 # --- SLA
 SLA_AT_RISK_PERCENT = 75  # a running SLA is "at risk" once this % of its target time has been used
@@ -312,8 +346,20 @@ AUDIT_TRUST_X_FORWARDED_FOR = env_bool("AUDIT_TRUST_X_FORWARDED_FOR", False)
 # --- Operations (Phase 10)
 BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", "") or BASE_DIR / "backups")
 BACKUP_KEEP = env_int("BACKUP_KEEP", 14)  # number of backups to keep (older ones are deleted)
+# Optional at-rest encryption of backup files (VAPT F-06). Empty = off (plain files, unchanged behaviour).
+# Set BACKUP_ENCRYPTION_KEY in .env to a secret passphrase to encrypt the database dump and media.zip with
+# AES-256-GCM; the manifest stays readable and the checksums still cover the real (decrypted) data. Keep this
+# passphrase safe and separate from the backups - without it an encrypted backup cannot be restored.
+BACKUP_ENCRYPTION_KEY = os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip()
+# PostgreSQL backups (Phase 4): folder of pg_dump/pg_restore (empty = PATH or C:\Program Files\PostgreSQL\<n>\bin)
+# and the longest a dump may take.
+PG_BIN_DIR = os.environ.get("PG_BIN_DIR", "").strip()
+PG_BACKUP_TIMEOUT = max(60, env_int("PG_BACKUP_TIMEOUT", 3600))
 # A scheduled job is reported as "not running" when its last successful run is older than this many minutes.
 JOB_STALE_MINUTES = {"check_sla": 15, "send_pending_notifications": 30, "purge_notifications": 60 * 26, "backup": 60 * 26}
+
+# Requests slower than this many milliseconds are logged as a warning (path and timing only). 0 = off.
+SLOW_REQUEST_MS = max(0, env_int("SLOW_REQUEST_MS", 0))
 
 # --- Logging: rotating files in LOG_DIR plus the console. Server errors (HTTP 500) land in error.log.
 LOG_DIR = Path(os.environ.get("LOG_DIR", "") or BASE_DIR / "logs")
@@ -321,6 +367,28 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
 LOG_TO_FILES = env_bool("LOG_TO_FILES", "test" not in sys.argv)
 if LOG_TO_FILES:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
+# Several processes (server processes, the job runner) must not share one log file: on Windows the file cannot be
+# rotated while another process has it open (Phase 4, Dec 2026). LOG_FILE_TAG gives a process its own files
+# (app-<tag>.log, error-<tag>.log). Unless it is set, the job runner uses "jobs" and `serve --port N` (an extra server
+# process) uses N; `serve` without --port keeps app.log / error.log as before.
+
+
+def _default_log_tag(argv):
+    command = argv[1] if len(argv) > 1 else ""
+    if command == "run_jobs":
+        return "jobs"
+    if command == "serve":
+        for i, arg in enumerate(argv):
+            if arg.startswith("--port="):
+                return arg.split("=", 1)[1]
+            if arg == "--port" and i + 1 < len(argv):
+                return argv[i + 1]
+    return ""
+
+
+LOG_FILE_TAG = re.sub(r"[^A-Za-z0-9_-]", "", os.environ.get("LOG_FILE_TAG", "") or _default_log_tag(sys.argv))
+_log_suffix = f"-{LOG_FILE_TAG}" if LOG_FILE_TAG else ""
+LOG_FILE_NAMES = (f"app{_log_suffix}.log", f"error{_log_suffix}.log")
 _handlers = {
     # During `manage.py test` the console stays quiet (tests provoke errors on purpose).
     "console": {"class": "logging.StreamHandler", "formatter": "plain",
@@ -328,9 +396,11 @@ _handlers = {
 }
 if LOG_TO_FILES:
     _handlers.update({
-        "app_file": {"class": "logging.handlers.RotatingFileHandler", "filename": str(LOG_DIR / "app.log"),
+        "app_file": {"class": "apps.common.log_handlers.ProcessSafeRotatingFileHandler",
+                     "filename": str(LOG_DIR / LOG_FILE_NAMES[0]),
                      "maxBytes": 5 * 1024 * 1024, "backupCount": 10, "encoding": "utf-8", "formatter": "plain"},
-        "error_file": {"class": "logging.handlers.RotatingFileHandler", "filename": str(LOG_DIR / "error.log"),
+        "error_file": {"class": "apps.common.log_handlers.ProcessSafeRotatingFileHandler",
+                       "filename": str(LOG_DIR / LOG_FILE_NAMES[1]),
                        "maxBytes": 5 * 1024 * 1024, "backupCount": 10, "encoding": "utf-8", "formatter": "plain",
                        "level": "ERROR"},
     })

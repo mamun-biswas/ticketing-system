@@ -1,7 +1,10 @@
 """Display helpers for audit entries (icon, tone, badge kind). Read-only; no queries."""
 from django import template
 
+from apps.audit_logs.labels import record_type
+
 register = template.Library()
+register.filter("record_type", record_type)
 
 # action -> (icon, stream tone, badge kind)
 ACTIONS = {

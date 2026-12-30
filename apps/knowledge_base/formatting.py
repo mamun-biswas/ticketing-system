@@ -11,7 +11,9 @@ import re
 
 from django.utils.html import escape
 
-LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<]+)")
+# The label is limited (audit SEC-011, Dec 2026): without a limit every "[" searched to the end of the line, so the time
+# grew with the square of the text - 60,000 "[" kept the whole server process busy for 20 seconds.
+LINK_RE = re.compile(r"\[([^\]\n]{1,300})\]\((https?://[^\s)]+)\)|(https?://[^\s<]+)")
 BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 CODE_RE = re.compile(r"(`[^`\n]+`)")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
@@ -25,9 +27,8 @@ def _link(match):
     label, url, bare = match.group(1), match.group(2), match.group(3)
     if label is not None:
         return f'<a href="{url}" {REL}>{label}</a>'
-    trailing = ""
-    while bare and bare[-1] in TRAILING:
-        trailing, bare = bare[-1] + trailing, bare[:-1]
+    end = len(bare.rstrip(TRAILING))
+    bare, trailing = bare[:end], bare[end:]
     return f'<a href="{bare}" {REL}>{bare}</a>{trailing}'
 
 

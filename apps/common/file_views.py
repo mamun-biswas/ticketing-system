@@ -13,6 +13,7 @@ these helpers only build the responses:
 Every response carries `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
 """
 import os
+from pathlib import Path
 
 from django.http import FileResponse, Http404
 from django.shortcuts import render
@@ -60,7 +61,9 @@ def preview_response(request, *, path, name, cache_key, download_url):
     problem = ""
     if ext in previews.OFFICE and previews.libreoffice():
         try:
-            pdf = previews.office_to_pdf(path, cache_key)
+            # the stored file's random name is part of the cache name: record numbers can be given out again after a
+            # database-only restore, and the preview must never be another file's (audit SEC-013, Dec 2026)
+            pdf = previews.office_to_pdf(path, f"{cache_key}-{Path(path).stem}")
             response = FileResponse(open(pdf, "rb"), as_attachment=False,
                                     filename=os.path.splitext(name)[0] + ".pdf", content_type="application/pdf")
             return preview_headers(response, sandbox=False)

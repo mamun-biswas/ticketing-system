@@ -2,11 +2,26 @@ from django.contrib import admin
 
 from apps.audit_logs.admin_mixins import AuditedAdminMixin
 
-from .models import Category, Ticket, TicketAttachment, TicketComment, TicketHistory
+from .models import Category, CategoryHandlingDepartment, Ticket, TicketAttachment, TicketComment, TicketHistory
+
+
+class HandlingDepartmentInline(admin.TabularInline):
+    """Read-only here: the mapping is maintained (and audited) on Tickets → Categories in the application."""
+    model = CategoryHandlingDepartment
+    fields = readonly_fields = ("department", "created_at")
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Category)
 class CategoryAdmin(AuditedAdminMixin, admin.ModelAdmin):
+    inlines = [HandlingDepartmentInline]
     list_display = ("name", "parent", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)

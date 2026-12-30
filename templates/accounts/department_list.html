@@ -23,7 +23,7 @@
       <thead><tr><th scope="col">Department</th><th scope="col" class="d-none d-md-table-cell">Parent</th><th scope="col" class="d-none d-md-table-cell text-end">Users</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>
       {% for d in departments %}<tr class="{% if not d.is_active %}tv-row-muted{% endif %}">
-        <td class="tv-col-main"><div class="tv-entity"><span class="tv-entity-mark" aria-hidden="true">{{ d.code|slice:":3" }}</span><div class="min-w-0"><div class="fw-medium">{{ d.name }}</div><div class="tv-cell-sub tv-num">{{ d.code }}</div></div></div></td>
+        <td class="tv-col-main"><div class="tv-entity"><span class="tv-entity-mark" aria-hidden="true"><i class="icon-network"></i></span><div class="min-w-0"><div class="fw-medium">{{ d.name }}</div><div class="tv-cell-sub tv-num">{{ d.code }}</div></div></div></td>
         <td class="d-none d-md-table-cell small">{{ d.parent.name|or_dash }}</td>
         <td class="d-none d-md-table-cell text-end tv-num">{% if perms.accounts.view_user and d.user_count %}<a href="{% url 'accounts:user_list' %}?department={{ d.pk }}">{{ d.user_count }}</a>{% else %}{{ d.user_count }}{% endif %}</td>
         <td>{% if d.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>

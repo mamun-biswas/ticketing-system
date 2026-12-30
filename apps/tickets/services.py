@@ -7,17 +7,20 @@ Views check permissions; these functions enforce the workflow rules and raise Va
 import logging
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.accounts.services import visible_users
 from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import log_action
+from apps.common.locks import lock_and_refresh
+from apps.common.stored_files import atomic_with_files, store_file
 from apps.common.uploads import ValidatedUpload  # noqa: F401  (re-exported for type reference)
 
 from . import signals
-from .access import (GATED_HISTORY_FIELDS, assignable_users, assignee_label, sees_every_ticket, visible_attachments,
-                     visible_comments, visible_history, visible_tickets)
+from .access import (GATED_HISTORY_FIELDS, assignable_users, assignee_label, can_see_ticket, category_handling_status,
+                     handling_departments, sees_every_ticket, ticket_assigners, users_who_can_see, visible_attachments,
+                     visible_comments, visible_history, visible_ticket_ids, visible_tickets)
 from .models import Category, Ticket, TicketAttachment, TicketComment, TicketCounter, TicketHistory
 
 logger = logging.getLogger(__name__)
@@ -44,7 +47,7 @@ TRANSITIONS = {
 
 # ------------------------------------------------------------------ access: in access.py (audit ARCH-004), re-exported
 REEXPORTED = (visible_users, GATED_HISTORY_FIELDS, assignable_users, assignee_label, sees_every_ticket, visible_attachments,
-              visible_comments, visible_history, visible_tickets)
+              visible_comments, visible_history, visible_ticket_ids, visible_tickets)
 
 
 # ------------------------------------------------------------------ numbering
@@ -105,7 +108,11 @@ def _get_or_create_category(name, parent, actor, request, created):
         if not existing.is_active:
             raise ValidationError(f"“{existing.name}” already exists but is inactive. Reactivate it under Ticket categories.")
         return existing
-    category = Category.objects.create(name=name, parent=parent)
+    try:
+        with transaction.atomic():
+            category = Category.objects.create(name=name, parent=parent)
+    except IntegrityError:  # somebody else created it a moment ago (audit DB-010): use that one
+        return Category.objects.get(parent=parent, name__iexact=name)
     changes = {"name": [None, name]}
     if parent:
         changes["parent"] = [None, parent.name]
@@ -134,7 +141,7 @@ def ensure_categories(*, actor, category=None, subcategory=None, new_category=""
 
 
 # ------------------------------------------------------------------ create
-@transaction.atomic
+@atomic_with_files()
 def create_ticket(*, actor, requester, title, description, category, subcategory=None,
                   priority=Ticket.Priority.MEDIUM, upload=None, upload_info=None, uploads=None, request=None):
     """`uploads` = [(file, ValidatedUpload), ...]; `upload`/`upload_info` (one file) are still accepted.
@@ -195,7 +202,7 @@ def _check_approver(ticket, actor):
 @transaction.atomic
 def approve_ticket(*, ticket, actor, priority=None, request=None):
     """Accept a vendor-raised ticket: it becomes New (normal queue, SLA starts now). Priority may be set here."""
-    ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+    ticket = Ticket.objects.select_for_update(no_key=True).get(pk=ticket.pk)
     _check_approver(ticket, actor)
     now = timezone.now()
     changes = {"status": [S.APPROVAL.label, S.NEW.label]}
@@ -218,7 +225,7 @@ def approve_ticket(*, ticket, actor, priority=None, request=None):
 @transaction.atomic
 def reject_ticket(*, ticket, actor, reason, request=None):
     """Turn down a vendor-raised ticket. The reason is posted as a public reply (the vendor sees it); final."""
-    ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+    ticket = Ticket.objects.select_for_update(no_key=True).get(pk=ticket.pk)
     _check_approver(ticket, actor)
     reason = (reason or "").strip()
     if len(reason) < REJECT_REASON_MIN:
@@ -249,14 +256,17 @@ def _store_attachments(*, ticket, comment, uploads, actor):
 
 
 def _store_attachment(*, ticket, comment, upload, info, actor):
-    return TicketAttachment.objects.create(
-        ticket=ticket, comment=comment, file=upload, original_name=info.display_name,
-        content_type=info.content_type, size=info.size, uploaded_by=actor)
+    attachment = TicketAttachment(ticket=ticket, comment=comment, file=upload, original_name=info.display_name,
+                                  content_type=info.content_type, size=info.size, uploaded_by=actor)
+    store_file(attachment)
+    attachment.save()
+    return attachment
 
 
 # ------------------------------------------------------------------ edit details
 @transaction.atomic
 def update_ticket_details(*, ticket, actor, title, description, category, subcategory, priority, request=None):
+    lock_and_refresh(ticket)
     _refuse_if_rejected(ticket)
     if ticket.is_closed:
         raise ValidationError("A closed ticket cannot be edited. Reopen it first.")
@@ -288,6 +298,7 @@ def update_ticket_details(*, ticket, actor, title, description, category, subcat
 @transaction.atomic
 def assign_ticket(*, ticket, actor, assignee, vendor, request=None, check_assignable=True):
     """Set assignee and/or vendor. A NEW ticket becomes OPEN when it gets an assignee."""
+    lock_and_refresh(ticket)
     _refuse_if_rejected(ticket)
     if ticket.is_closed:
         raise ValidationError("A closed ticket cannot be reassigned. Reopen it first.")
@@ -324,6 +335,16 @@ def assign_ticket(*, ticket, actor, assignee, vendor, request=None, check_assign
     return changes
 
 
+@transaction.atomic
+def take_ticket(*, ticket, actor, request=None):
+    """Self-assignment: only while nobody has the ticket (checked under the lock, audit DB-010)."""
+    lock_and_refresh(ticket)
+    if ticket.assignee_id:
+        raise ValidationError("This ticket is already assigned.")
+    return assign_ticket(ticket=ticket, actor=actor, assignee=actor, vendor=ticket.vendor, request=request,
+                         check_assignable=False)
+
+
 def _vendor_for_assignee(ticket, assignee, vendor):
     """A ticket handled by a vendor user must belong to that user's vendor (vendor users only see their vendor's
     tickets). Choosing a vendor user with no vendor selected fills the vendor in; a different vendor is refused."""
@@ -341,6 +362,7 @@ def _vendor_for_assignee(ticket, assignee, vendor):
 # ------------------------------------------------------------------ status workflow
 @transaction.atomic
 def change_status(*, ticket, actor, new_status, resolution="", reason="", request=None):
+    lock_and_refresh(ticket)
     old = ticket.status
     if new_status == old:
         raise ValidationError("The ticket already has this status.")
@@ -385,9 +407,10 @@ def change_status(*, ticket, actor, new_status, resolution="", reason="", reques
 
 
 # ------------------------------------------------------------------ comments
-@transaction.atomic
+@atomic_with_files()
 def add_comment(*, ticket, author, body, is_internal=False, upload=None, upload_info=None, uploads=None,
                 request=None):
+    lock_and_refresh(ticket)
     _refuse_if_rejected(ticket)
     if ticket.is_closed:
         raise ValidationError("This ticket is closed. Reopen it to add comments.")

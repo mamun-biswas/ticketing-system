@@ -41,12 +41,38 @@ class AccountMenuMarkupTests(TestCase):
         self.assertIn('aria-expanded="false"', m)
         self.assertIn("tv-user-menu", m)
         self.assertIn("tv-user-chevron", m)
-        self.assertIn("menu.user, account menu", re.sub(r"<[^>]+>", "", m))
+        # Full name and role instead of the sign-in name (owner request, 29 Dec 2026); the visible text is in the name.
+        button = " ".join(re.sub(r"<[^>]+>", " ", m[:m.index("</button>")]).split())
+        self.assertEqual(button, "ME Mina Example Auditor , account menu")
+
+    def button_line(self, user):
+        self.client.force_login(user)
+        found = re.search(r'<span class="tv-user-sub">([^<]*)</span>', self.menu())
+        return found and found.group(1)
+
+    def test_second_line_is_vendor_then_designation_then_role(self):
+        self.assertEqual(self.button_line(self.user), "Auditor")
+        self.user.designation = "Deputy Manager"
+        self.user.save()
+        self.assertEqual(self.button_line(self.user), "Deputy Manager")
+        vendor = Vendor.objects.create(name="Acme Software", status="active")
+        person = User.objects.create_user("vendor.line", password="x-Pass-1234", vendor=vendor, designation="Engineer")
+        self.assertEqual(self.button_line(person), "Acme Software")
+        self.assertIsNone(self.button_line(User.objects.create_user("plain", password="x-Pass-1234")))
+
+    def test_card_shows_designation_and_user_name(self):
+        self.user.designation = "Deputy <Manager>"
+        self.user.save()
+        m = self.menu()
+        self.assertIn('<div class="tv-user-card-post">Deputy &lt;Manager&gt;</div>', m)
+        self.assertIn("<dt>User name</dt><dd>menu.user</dd>", m)
+        self.assertIn("<dt>Roles</dt>", m)
+        self.assertNotIn("<dt>Vendor</dt>", m)
 
     def test_card_shows_name_email_and_each_role(self):
         m = self.menu()
         self.assertIn("Mina Example", m)
-        self.assertIn("menu.user@example.test", m)
+        self.assertIn("menu.user@<wbr>example<wbr>.test", m)  # wraps at "@" and "." instead of being cut off
         self.assertIn('<span class="tv-user-tag">Auditor</span>', m)
         self.assertIn('<span class="tv-user-tag">Ticket Manager</span>', m)
         self.assertNotIn("is-vendor", m)

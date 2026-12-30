@@ -262,12 +262,18 @@ class JobRunTests(TestCase):
         JobRun.objects.update(started_at=timezone.now() - timedelta(minutes=20))
         self.assertEqual(ops.job_status("check_sla").state, "stale")
 
-    def test_sla_overview_warns_when_checks_are_not_scheduled(self):
+    def test_missing_sla_checks_are_shown_on_system_status_not_on_the_overview(self):
+        """Owner decision of 29 Dec 2026: no banner on the SLA overview; administrators see the job on System status."""
+        def job_row():
+            html = self.client.get(reverse("operations:status")).content.decode()
+            return html[html.index("<code>check_sla</code>"):].split("</li>")[0]
         make_user("adm", "System Administrator")
         self.client.login(username="adm", password=PW)
-        self.assertContains(self.client.get(reverse("sla:overview")), "Automatic SLA checks are not running")
-        call_command("check_sla", stdout=io.StringIO())
         self.assertNotContains(self.client.get(reverse("sla:overview")), "Automatic SLA checks are not running")
+        self.assertIn("Never run by the scheduler", job_row())
+        self.assertNotIn("On schedule", job_row())
+        call_command("check_sla", stdout=io.StringIO())
+        self.assertIn("On schedule", job_row())
 
     def test_manual_check_button_is_recorded(self):
         make_user("adm", "System Administrator")
@@ -386,9 +392,12 @@ class BackupRestoreTests(TransactionTestCase):
 
 @skipIf(connection.vendor == "sqlite", "only relevant on other databases")
 class BackupOtherDatabaseTests(TestCase):
+    # Phase 4 (Dec 2026): the backup command now makes PostgreSQL backups with pg_dump (tests/test_audit_phase4_deployment.py);
+    # it still explains pg_dump when the PostgreSQL client tools cannot be found.
     def test_backup_explains_pg_dump(self):
-        with self.assertRaisesMessage(ops.OperationError, "pg_dump"):
-            ops.create_backup()
+        with tempfile.TemporaryDirectory() as tmp, override_settings(PG_BIN_DIR=tmp, BACKUP_DIR=tmp):
+            with self.assertRaisesMessage(ops.OperationError, "pg_dump"):
+                ops.create_backup()
 
 
 # ===================================================================== serve command
@@ -601,12 +610,11 @@ class JobRunnerTests(TestCase):
         self.assertEqual(JobRun.objects.get(name="check_sla").status, JobRun.Status.FAILED)
         self.assertTrue(JobRun.objects.filter(name="send_pending_notifications", status="ok").exists())
 
-    def test_sla_overview_warning_text(self):
+    def test_sla_overview_has_no_job_runner_banner(self):  # hidden since 29 Dec 2026, owner decision
         User = get_user_model()
         admin = User.objects.create_superuser("slaadmin", "slaadmin@example.test", "Str0ng-Test-Pass!")
         self.client.force_login(admin)
         r = self.client.get(reverse("sla:overview"))
-        self.assertContains(r, "Automatic SLA checks are not running")
-        self.assertContains(r, "run_jobs")
-        call_command("run_jobs", "--once", stdout=io.StringIO())
-        self.assertNotContains(self.client.get(reverse("sla:overview")), "Automatic SLA checks are not running")
+        self.assertNotContains(r, "Automatic SLA checks are not running")
+        self.assertNotContains(r, "run_jobs")
+        self.assertContains(self.client.get(reverse("operations:status")), "run_jobs")  # the instructions are there

@@ -23,6 +23,7 @@
         {% include "components/form_field.html" with field=form.is_active %}
       </fieldset>
       <div class="tv-form-actions">
+        {% include "components/required_note.html" %}
         <a class="btn btn-outline-secondary" href="{% url 'kb:category_list' %}">Cancel</a>
         <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Save</button>
       </div>

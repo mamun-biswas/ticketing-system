@@ -9,6 +9,7 @@ urlpatterns = [
     path("new/", views.ticket_create, name="ticket_create"),
     path("bulk/", views.ticket_bulk, name="ticket_bulk"),
     path("requesters/", views.requester_search, name="requester_search"),
+    path("assignees/", views.assignee_search, name="assignee_search"),
     path("<int:pk>/", views.TicketDetailView.as_view(), name="ticket_detail"),
     path("<int:pk>/edit/", views.ticket_edit, name="ticket_edit"),
     path("<int:pk>/assign/", views.ticket_assign, name="ticket_assign"),

@@ -239,7 +239,7 @@ class PageQueryBudgetTests(TestCase):
         ("support", "dashboard:home"): 24,
         ("requester", "dashboard:home"): 18,
         ("vuser", "dashboard:home"): 28,
-        ("admin", "tickets:ticket_list"): 20,
+        ("admin", "tickets:ticket_list"): 21,  # Dec 2026, phase G5: +2 (pauses, holidays) for "at risk" in working time; was 19
         ("requester", "tickets:ticket_list"): 16,
         ("admin", "tickets:ticket_detail"): 30,
         ("admin", "sla:overview"): 21,

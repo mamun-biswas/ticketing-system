@@ -4,7 +4,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
+from django.db.models import Case, Q, Value, When
 from django.db.models.functions import Lower
 
 from apps.audit_logs.models import AppendOnlyModel
@@ -17,6 +17,11 @@ class Category(TimeStampedModel):
     name = models.CharField(max_length=100)
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
     is_active = models.BooleanField(default=True)
+    # Departments whose ticket assigners receive the "New ticket" notification for this category. Notification
+    # recipients ONLY: never assignment, routing, visibility, permissions, SLA or workflow
+    # (docs/NEW_TICKET_NOTIFICATION_RECIPIENTS.md, Dec 2026). No column on this table: rows in CategoryHandlingDepartment.
+    handling_departments = models.ManyToManyField("accounts.Department", through="CategoryHandlingDepartment",
+                                                  blank=True, related_name="handled_categories")
 
     class Meta:
         ordering = ["name"]
@@ -41,6 +46,24 @@ class Category(TimeStampedModel):
                 raise ValidationError({"parent": "Only two levels are supported: choose a top-level category as parent."})
             if self.pk and self.children.exists():
                 raise ValidationError({"parent": "This category has subcategories, so it cannot become a subcategory."})
+
+
+class CategoryHandlingDepartment(models.Model):
+    """One department that handles tickets of a category - used only to choose who receives "New ticket".
+
+    A sub-department is included only when it has its own row (no automatic hierarchy). A department in use cannot
+    be deleted (PROTECT); the application only deactivates departments, and inactive ones are ignored."""
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="handling_links")
+    department = models.ForeignKey("accounts.Department", on_delete=models.PROTECT, related_name="handled_category_links")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # the unique pair also serves look-ups by category; department has its own foreign-key index
+        constraints = [models.UniqueConstraint(fields=["category", "department"], name="uniq_category_handling_department")]
+
+    def __str__(self):
+        return f"{self.category} → {self.department}"
 
 
 class TicketCounter(models.Model):
@@ -91,6 +114,13 @@ class Ticket(TimeStampedModel):
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name="+")
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    # Sort key for "priority" (critical first), computed and stored by the database itself - it can never differ from
+    # `priority` - and indexed together with created_at, so sorting the ticket list by priority reads the index instead
+    # of ranking and sorting every ticket (audit LT-08, Dec 2026: 413 ms at 100,000 tickets).
+    priority_rank = models.GeneratedField(
+        expression=Case(When(priority="critical", then=Value(0)), When(priority="high", then=Value(1)),
+                        When(priority="medium", then=Value(2)), default=Value(3)),
+        output_field=models.SmallIntegerField(), db_persist=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]
@@ -113,6 +143,7 @@ class Ticket(TimeStampedModel):
             models.Index(fields=["vendor", "status"], name="ticket_vendor_status_idx"),
             # (no separate requester index: the requester foreign key has its own - audit DB-001, Dec 2026)
             models.Index(fields=["created_at"], name="ticket_created_idx"),
+            models.Index(fields=["priority_rank", "-created_at"], name="ticket_priority_rank_idx"),  # LT-08
         ]
         # Only known values, also for data written outside the application (audit DB-002, Dec 2026). A new status or
         # priority needs a migration that replaces these constraints.
@@ -147,7 +178,8 @@ class Ticket(TimeStampedModel):
 class TicketComment(TimeStampedModel):
     """Conversation entry. Internal notes are only visible to staff with `view_internal_note`. Never edited."""
 
-    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="comments")
+    # no separate index: `comment_ticket_created_idx` (ticket, created_at) serves look-ups by ticket (audit DB-006)
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="comments", db_index=False)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     body = models.TextField()
     is_internal = models.BooleanField(default=False)
@@ -185,7 +217,8 @@ class TicketAttachment(TimeStampedModel):
 class TicketHistory(AppendOnlyModel):
     """User-facing timeline of field changes on a ticket (insert-only)."""
 
-    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="history")
+    # no separate index: `tickethist_ticket_created_idx` (ticket, created_at) serves look-ups by ticket (audit DB-006)
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="history", db_index=False)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                               related_name="+")
     actor_username = models.CharField(max_length=150, blank=True)

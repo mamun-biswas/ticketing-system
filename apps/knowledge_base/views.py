@@ -13,7 +13,8 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import form_changes, log_action, log_changes
 from apps.common import file_views
-from apps.common.views import PageSizeMixin, PermMixin, filter_chips, querystring_without_page
+from apps.common.stored_files import atomic_with_files
+from apps.common.views import PageSizeMixin, PermMixin, filter_chips, querystring_without_page, unique_name_errors
 from apps.incidents import services as incident_services
 from apps.tickets import services as ticket_services
 
@@ -175,8 +176,10 @@ class ArticleDetailView(PermMixin, DetailView):
 
 
 # ------------------------------------------------------------------ create / edit
+@transaction.non_atomic_requests
 @login_required
 def article_create(request):
+    """The files are checked (and scanned for viruses, up to a minute each) before the transaction starts (audit DB-009)."""
     _need(request, P + "add_kbarticle")
     initial, ticket, incident = {}, None, None
     ticket_id, incident_id = request.GET.get("ticket", ""), request.GET.get("incident", "")
@@ -210,8 +213,10 @@ def article_create(request):
         "action": request.get_full_path(), **_attach_limits()})
 
 
+@transaction.non_atomic_requests
 @login_required
 def article_edit(request, pk):
+    """Files are checked before the transaction starts (audit DB-009)."""
     article = _get_article(request, pk)
     if not services.can_edit(request.user, article):
         raise PermissionDenied
@@ -220,9 +225,10 @@ def article_edit(request, pk):
     form = ArticleForm(request.POST if post else None, request.FILES if post else None, instance=article, creating=False)
     if post and form.is_valid():
         cd = form.cleaned_data
-        fresh = KBArticle.objects.get(pk=article.pk)  # the ModelForm already modified `article` in memory
         try:
-            with transaction.atomic():  # text changes and new files are saved together, or not at all
+            with atomic_with_files():  # text changes and new files are saved together, or not at all
+                # the ModelForm already modified `article` in memory; `update_article` checks the right to edit again
+                fresh = KBArticle.objects.select_for_update(no_key=True).get(pk=article.pk)
                 changes = services.update_article(
                     article=fresh, actor=request.user, title=cd["title"], article_type=cd["article_type"], category=cd["category"],
                     summary=cd["summary"], body=cd["body"], tags=cd["tags"], audience=cd["audience"], review_by=cd["review_by"],
@@ -396,6 +402,7 @@ class CategoryCreateView(PermMixin, CreateView):
             initial["parent"] = int(self.request.GET["parent"])
         return initial
 
+    @unique_name_errors
     def form_valid(self, form):
         changes = form_changes(form, creating=True)
         response = super().form_valid(form)
@@ -414,6 +421,7 @@ class CategoryUpdateView(PermMixin, UpdateView):
     template_name = "knowledge_base/category_form.html"
     success_url = reverse_lazy("kb:category_list")
 
+    @unique_name_errors
     def form_valid(self, form):
         changes = form_changes(form)
         response = super().form_valid(form)

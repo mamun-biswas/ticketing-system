@@ -1,0 +1,2 @@
+{% load ticket_tags %}{# Title of one vendor document `d`: opens the in-page preview when the type has one, plain text otherwise. #}
+{% with kind=d|preview_kind %}{% if kind %}<a class="fw-medium tv-doc-title" href="{% url 'vendors:document_preview' d.pk %}" target="_blank" rel="noopener" data-preview="{{ kind }}" data-preview-name="{{ d.original_name }}" data-preview-download="{% url 'vendors:document_download' d.pk %}">{{ d.title }}</a>{% else %}<span class="fw-medium">{{ d.title }}</span>{% endif %}{% endwith %}

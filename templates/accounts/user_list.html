@@ -14,7 +14,7 @@
 </div>
 
 <div class="tv-card" id="userResults">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+  <div class="tv-list-head">
     <nav class="tv-segmented" aria-label="Account status">
       {% for value, label, count, url, active in status_links %}<a href="{{ url }}" class="{% if active %}active{% endif %}"{% if active %} aria-current="page"{% endif %} data-loading-link="#userTable">{{ label }} <span class="tv-count-inline">{{ count }}</span></a>{% endfor %}
     </nav>
@@ -49,11 +49,11 @@
       <caption class="visually-hidden">Users</caption>
       <thead><tr>
         {% include "components/sort_th.html" with key="name" label="Name" url=sort_urls.name sort=sort target="#userTable" %}
-        {% include "components/sort_th.html" with key="username" label="Username" url=sort_urls.username sort=sort target="#userTable" cls="d-none d-xl-table-cell" %}
+        {% include "components/sort_th.html" with key="username" label="Username" url=sort_urls.username sort=sort target="#userTable" cls="tv-from-1280" %}
         {% include "components/sort_th.html" with key="department" label="Department" url=sort_urls.department sort=sort target="#userTable" cls="d-none d-md-table-cell" %}
         <th scope="col" class="d-none d-lg-table-cell">Roles</th>
         {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#userTable" %}
-        {% include "components/sort_th.html" with key="last_login" label="Last sign-in" url=sort_urls.last_login sort=sort target="#userTable" cls="d-none d-xl-table-cell" %}
+        {% include "components/sort_th.html" with key="last_login" label="Last sign-in" url=sort_urls.last_login sort=sort target="#userTable" cls="tv-from-1280" %}
         <th scope="col"><span class="visually-hidden">Actions</span></th>
       </tr></thead>
       <tbody>
@@ -68,18 +68,18 @@
             </div>
           </div>
         </td>
-        <td class="d-none d-xl-table-cell small tv-num">{{ u.username }}</td>
+        <td class="tv-from-1280 small tv-num">{{ u.username }}</td>
         <td class="d-none d-md-table-cell small">{{ u.department.name|or_dash }}</td>
         <td class="d-none d-lg-table-cell"><div class="tv-chips-static">{% for g in u.groups.all %}<span class="tv-tag">{{ g.name }}</span>{% empty %}<span class="text-secondary">—</span>{% endfor %}</div></td>
         <td>{% if u.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
-        <td class="d-none d-xl-table-cell text-nowrap">{% if u.last_login %}<div class="small tv-num">{{ u.last_login|date:"d M Y H:i" }}</div><div class="tv-cell-sub">{{ u.last_login|ago }}</div>{% else %}<span class="small text-secondary">Never</span>{% endif %}</td>
+        <td class="tv-from-1280 text-nowrap">{% if u.last_login %}<div class="small tv-num">{{ u.last_login|date:"d M Y H:i" }}</div><div class="tv-cell-sub">{{ u.last_login|ago }}</div>{% else %}<span class="small text-secondary">Never</span>{% endif %}</td>
         <td class="text-end tv-col-actions">
           <div class="dropdown">
             <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ u.username }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
             <ul class="dropdown-menu dropdown-menu-end">
               <li><a class="dropdown-item" href="{% url 'accounts:user_detail' u.pk %}"><i class="icon-eye" aria-hidden="true"></i> Open profile</a></li>
-              {% if perms.accounts.change_user %}<li><a class="dropdown-item" href="{% url 'accounts:user_update' u.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>{% endif %}
-              {% if perms.accounts.reset_user_password %}<li><a class="dropdown-item" href="{% url 'accounts:user_password_reset' u.pk %}"><i class="icon-key-round" aria-hidden="true"></i> Reset password</a></li>{% endif %}
+              {% if perms.accounts.change_user and u.pk not in unmanageable %}<li><a class="dropdown-item" href="{% url 'accounts:user_update' u.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a></li>{% endif %}
+              {% if perms.accounts.reset_user_password and u.pk not in unmanageable %}<li><a class="dropdown-item" href="{% url 'accounts:user_password_reset' u.pk %}"><i class="icon-key-round" aria-hidden="true"></i> Reset password</a></li>{% endif %}
             </ul>
           </div>
         </td>

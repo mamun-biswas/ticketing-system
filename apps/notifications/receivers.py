@@ -6,6 +6,7 @@ comment text is never copied into a notification or email.
 """
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.dispatch import receiver
 from django.urls import reverse
@@ -35,7 +36,7 @@ def _link(ticket):
 
 
 def _can_see(user, ticket):
-    return ticket_services.visible_tickets(user).filter(pk=ticket.pk).exists()
+    return ticket_services.can_see_ticket(user, ticket)  # same rule as visible_tickets, without a query
 
 
 def _participants(ticket):
@@ -48,7 +49,8 @@ def _participants(ticket):
 
 
 def _send(ticket, users, event_type, title, message, actor):
-    visible = [u for u in users if u is not None and _can_see(u, ticket)]
+    # one permission query for all recipients instead of about four queries each (load test 15 Dec 2026)
+    visible = ticket_services.users_who_can_see(users, ticket)
     return notify(recipients=visible, event_type=event_type, title=title, message=message,
                   link=_link(ticket), target=ticket, actor=actor)
 
@@ -57,10 +59,31 @@ def _holders_of(codename):
     return users_with_permission("tickets", codename)
 
 
+def new_ticket_alert_recipients(ticket):
+    """Who receives "New ticket" (docs/NEW_TICKET_NOTIFICATION_RECIPIENTS.md, approved 16 Dec 2026).
+
+    Starts from every active internal holder of `assign_ticket` (today's rule) and narrows it to the category's
+    handling departments: R1 switch off -> everyone; R3 not mapped -> everyone (D4); R4 assigners whose own department is
+    mapped and who can see the ticket, or everyone if there is none (Q2) - the actor counts as eligible, so when only the
+    actor qualifies nobody else is told (U1); R5 a ticket's assignee is added (never set at creation today). The
+    usual rules still apply afterwards in `_send`/`notify`: visibility, actor and inactive users skipped, preferences,
+    one notification per person."""
+    assigners = list(_holders_of("assign_ticket"))
+    recipients = assigners
+    if getattr(settings, "NEW_TICKET_ALERTS_BY_DEPARTMENT", True):
+        departments = ticket_services.handling_departments(ticket)
+        if departments:
+            selected = ticket_services.users_who_can_see([u for u in assigners if u.department_id in departments], ticket)
+            recipients = selected or assigners
+    if ticket.assignee_id:
+        recipients = recipients + [ticket.assignee]
+    return recipients
+
+
 @receiver(signals.ticket_created, dispatch_uid="notify_ticket_created")
 @safe_handler
 def on_ticket_created(sender, ticket, actor, **kwargs):
-    _send(ticket, _holders_of("assign_ticket"), EventType.TICKET_CREATED, f"New ticket {ticket.number}",
+    _send(ticket, new_ticket_alert_recipients(ticket), EventType.TICKET_CREATED, f"New ticket {ticket.number}",
           f"{_name(ticket.requester)} raised “{ticket.title}” ({ticket.get_priority_display()} priority). It needs assignment.", actor)
     if actor is not None and ticket.requester_id != actor.pk:
         _send(ticket, [ticket.requester], EventType.TICKET_CREATED, f"Ticket {ticket.number} raised for you",
@@ -80,8 +103,8 @@ def on_ticket_submitted(sender, ticket, actor, **kwargs):
 def on_ticket_approved(sender, ticket, actor, **kwargs):
     _send(ticket, [ticket.requester], EventType.TICKET_APPROVED, f"{ticket.number} was approved",
           f"{_name(actor)} approved “{ticket.title}”. Work on it can start.", actor)
-    # from now on it is a normal new ticket: tell the people who assign tickets (same alert as a new ticket)
-    _send(ticket, _holders_of("assign_ticket"), EventType.TICKET_CREATED, f"New ticket {ticket.number}",
+    # from now on it is a normal new ticket: tell the people who assign tickets (same alert and rule as a new ticket, Q3)
+    _send(ticket, new_ticket_alert_recipients(ticket), EventType.TICKET_CREATED, f"New ticket {ticket.number}",
           f"“{ticket.title}” from {ticket.vendor.name if ticket.vendor_id else 'a vendor'} was approved "
           f"({ticket.get_priority_display()} priority). It needs assignment.", actor)
 
@@ -156,6 +179,14 @@ def _incident_participants(incident):
     return users
 
 
+def _tell_vendor_of_incident(incident, actor):
+    """A vendor's incident is new to it: every user of the vendor who may open it (like tickets; owner request Dec 2026)."""
+    notify(recipients=incident_services.vendor_viewers(incident), event_type=EventType.INCIDENT_ASSIGNED,
+           title=f"{incident.number} assigned to {incident.vendor.name}",
+           message=f"{_name(actor)} assigned “{incident.title}” to {incident.vendor.name}.",
+           link=_incident_link(incident), target=incident, actor=actor)
+
+
 @receiver(incident_signals.incident_declared, dispatch_uid="notify_incident_declared")
 @safe_handler
 def on_incident_declared(sender, incident, actor, **kwargs):
@@ -167,6 +198,8 @@ def on_incident_declared(sender, incident, actor, **kwargs):
     _send_incident(incident, users, EventType.INCIDENT_DECLARED,
                    f"New {incident.get_severity_display().split(' - ')[0]} incident {incident.number}",
                    f"{_name(actor)} declared “{incident.title}”{where} - {incident.get_severity_display()}.", actor)
+    if incident.vendor_id:
+        _tell_vendor_of_incident(incident, actor)
 
 
 @receiver(incident_signals.incident_assigned, dispatch_uid="notify_incident_assigned")
@@ -178,6 +211,8 @@ def on_incident_assigned(sender, incident, actor, old_owner, old_vendor, **kwarg
     if old_owner and old_owner != incident.owner:
         _send_incident(incident, [old_owner], EventType.INCIDENT_ASSIGNED, f"{incident.number} is no longer yours",
                        f"{_name(actor)} changed the owner of “{incident.title}”.", actor)
+    if incident.vendor and incident.vendor != old_vendor:
+        _tell_vendor_of_incident(incident, actor)
 
 
 @receiver(incident_signals.incident_status_changed, dispatch_uid="notify_incident_status")
@@ -199,8 +234,13 @@ def on_incident_status(sender, incident, actor, old_status, new_status, **kwargs
 @receiver(incident_signals.incident_commented, dispatch_uid="notify_incident_comment")
 @safe_handler
 def on_incident_comment(sender, incident, actor, update, **kwargs):
-    _send_incident(incident, [incident.owner, incident.reported_by], EventType.INCIDENT_UPDATE, f"{incident.number}: new update",
-                   f"{_name(actor)} posted an update on “{incident.title}”.", actor)
+    """Owner and reporter; an update by organisation staff also reaches the users of the incident's vendor."""
+    people = [u for u in (incident.owner, incident.reported_by) if u is not None and incident_services.can_view(u, incident)]
+    if not getattr(actor, "vendor_id", None):
+        people.extend(incident_services.vendor_viewers(incident))
+    notify(recipients=people, event_type=EventType.INCIDENT_UPDATE, title=f"{incident.number}: new update",
+           message=f"{_name(actor)} posted an update on “{incident.title}”.", link=_incident_link(incident),
+           target=incident, actor=actor)
 
 
 # ------------------------------------------------------------------ knowledge base

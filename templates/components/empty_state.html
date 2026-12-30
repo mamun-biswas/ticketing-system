@@ -1,5 +1,5 @@
-{# Usage: {% include "components/empty_state.html" with icon="icon-users" message="No users found." hint="Optional second line" action_url=... action_label=... action_icon="icon-plus" %} #}
-<div class="tv-empty" role="status">
+{# Usage: {% include "components/empty_state.html" with icon="icon-users" message="No users found." hint="Optional second line" action_url=... action_label=... action_icon="icon-plus" %}. compact=True: one row for a card on a detail page. #}
+<div class="tv-empty{% if compact %} tv-empty-sm{% endif %}" role="status">
   <div class="tv-empty-icon"><i class="{{ icon|default:'icon-inbox' }}" aria-hidden="true"></i></div>
   <p class="tv-empty-title">{{ message }}</p>
   {% if hint %}<p class="tv-empty-text">{{ hint }}</p>{% endif %}

@@ -1,0 +1,25 @@
+{# One section of a report: title, table, note. s = section, item = rows + page, n = its number. #}
+{% load report_tags %}<section class="tv-card{% if first %} h-100{% else %} mb-4{% endif %}" aria-labelledby="section-{{ n }}">
+  <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+    <h2 class="h3 m-0" id="section-{{ n }}">{{ s.title }}</h2>
+    {% if item.page_obj %}<span class="small text-secondary tv-num">{{ item.page_obj.paginator.count }} row{{ item.page_obj.paginator.count|pluralize }}</span>{% endif %}
+  </div>
+  {% if item.rows %}
+  {% if s.key == "tickets" %}{% include "reports/_ticket_table.html" %}{% else %}
+  <div class="table-responsive tv-table-sticky">
+    <table class="table tv-table table-hover align-middle mb-0 tv-report-table">
+      <caption class="visually-hidden">{{ s.title }}</caption>
+      <thead><tr>{% for c in s.columns %}<th scope="col" class="{% if c.kind|is_numeric_kind %}text-end{% endif %}">{{ c.label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in item.rows %}<tr>{% for value, c in row|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endfor %}
+        {% if s.totals and not item.page_obj %}<tr class="tv-total-row">{% for value, c in s.totals|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if item.page_obj and item.page_obj.paginator.num_pages > 1 %}{% include "components/pagination.html" with page_obj=item.page_obj querystring=querystring %}{% endif %}
+  {% else %}
+  {% include "components/empty_state.html" with icon="icon-chart-column" message="No data for the selected filters." hint="Try a longer period or remove a filter." %}
+  {% endif %}
+  {% if s.note %}<div class="tv-card-foot small text-secondary d-flex gap-2"><i class="icon-info mt-1" aria-hidden="true"></i><span>{{ s.note }}</span></div>{% endif %}
+</section>

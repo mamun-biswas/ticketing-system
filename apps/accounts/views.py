@@ -10,6 +10,9 @@ from django.core.exceptions import ValidationError
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
+from django.utils.decorators import method_decorator
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView, View
 
@@ -46,6 +49,21 @@ class PasswordChangeView(LoginRequiredMixin, auth_views.PasswordChangeView):
     template_name = "accounts/password_change.html"
     form_class = StyledPasswordChangeForm
     success_url = reverse_lazy("accounts:profile")
+
+    def dispatch(self, request, *args, **kwargs):
+        self.required = getattr(request.user, "must_change_password", False)  # before the form clears it
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_template_names(self):
+        return ["accounts/password_change_required.html"] if self.required else [self.template_name]
+
+    def get_success_url(self):
+        """After a mandatory change: on to the page that was asked for (only inside the application), or the dashboard."""
+        if not self.required:
+            return super().get_success_url()
+        wanted = self.request.GET.get("next", "")
+        safe = url_has_allowed_host_and_scheme(wanted, allowed_hosts={self.request.get_host()}, require_https=self.request.is_secure())
+        return wanted if safe else reverse("dashboard:home")
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -110,7 +128,8 @@ class UserListView(PermMixin, PageSizeMixin, SortMixin, ListView):
                    querystring=_querystring(self.request),
                    total=ctx["paginator"].count if ctx.get("paginator") else len(ctx["users"]),
                    filter_chips=chips, has_filters=bool(chips) or bool(self.request.GET.get("status")),
-                   status_links=status_links)
+                   status_links=status_links,
+                   unmanageable=services.unmanageable_user_ids(self.request.user, ctx["users"]))  # audit SEC-008
         return ctx
 
 
@@ -126,6 +145,7 @@ class UserDetailView(PermMixin, _UserObjectMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["can_manage"] = services.can_manage_user(self.request.user, self.object)  # audit SEC-008
         if self.request.user.has_perm("audit_logs.view_auditlog"):
             ct = ContentType.objects.get_for_model(User)
             ctx["recent_activity"] = AuditLog.objects.filter(
@@ -142,6 +162,9 @@ def _type_labels(changes):
     return changes
 
 
+# Typed passwords never appear in error reports (Django masks these POST fields; audit SEC-006, Dec 2026). The login
+# and own-password-change views inherit the same protection from Django's views.
+@method_decorator(sensitive_post_parameters("password1", "password2"), name="dispatch")
 class UserCreateView(PermMixin, CreateView):
     permission_required = "accounts.add_user"
     form_class = UserCreateForm
@@ -156,7 +179,8 @@ class UserCreateView(PermMixin, CreateView):
         changes = _type_labels(form_changes(form, creating=True))
         response = super().form_valid(form)
         log_changes(actor=self.request.user, obj=self.object, changes=changes, request=self.request, creating=True)
-        messages.success(self.request, f"User “{self.object.username}” was created.")
+        messages.success(self.request, f"User “{self.object.username}” was created. The person must choose a new password at "
+                                       "the first sign-in.")
         return response
 
     def get_success_url(self):
@@ -171,6 +195,11 @@ class UserUpdateView(PermMixin, _UserObjectMixin, UpdateView):
     form_class = UserUpdateForm
     template_name = "accounts/user_form.html"
     context_object_name = "target"
+
+    def get_object(self, queryset=None):
+        target = super().get_object(queryset)
+        services.check_can_manage_user(self.request.user, target)  # audit SEC-008
+        return target
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -208,15 +237,20 @@ def user_toggle_active(request, pk):
     return redirect("accounts:user_detail", pk=pk)
 
 
+@sensitive_post_parameters("new_password1", "new_password2")  # audit SEC-006
 @login_required
 @permission_required("accounts.reset_user_password", raise_exception=True)
 def user_password_reset(request, pk):
     target = get_object_or_404(services.visible_users(request.user), pk=pk)
+    services.check_can_manage_user(request.user, target)  # audit SEC-008
     form = StyledSetPasswordForm(target, request.POST or None)
     if request.method == "POST" and form.is_valid():
+        # saved together with the password; not for the own account: nobody else knows that password (audit SEC-015)
+        target.must_change_password = target != request.user
         form.save()
         log_action(actor=request.user, action=AuditAction.PASSWORD_RESET, obj=target, request=request)
-        messages.success(request, f"Password for “{target.username}” was reset.")
+        messages.success(request, f"Password for “{target.username}” was reset."
+                         + (" The person must choose a new one at the next sign-in." if target.must_change_password else ""))
         return redirect("accounts:user_detail", pk=pk)
     return render(request, "accounts/user_password_reset.html", {"form": form, "target": target})
 

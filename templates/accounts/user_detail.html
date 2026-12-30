@@ -23,13 +23,13 @@
     </div>
   </div>
   <div class="tv-page-actions">
-    {% if perms.accounts.reset_user_password %}<a class="btn btn-outline-secondary" href="{% url 'accounts:user_password_reset' target.pk %}"><i class="icon-key-round" aria-hidden="true"></i> Reset password</a>{% endif %}
-    {% if perms.accounts.change_user and target.pk != request.user.pk %}
+    {% if perms.accounts.reset_user_password and can_manage %}<a class="btn btn-outline-secondary" href="{% url 'accounts:user_password_reset' target.pk %}"><i class="icon-key-round" aria-hidden="true"></i> Reset password</a>{% endif %}
+    {% if perms.accounts.change_user and can_manage and target.pk != request.user.pk %}
     <form method="post" action="{% url 'accounts:user_toggle_active' target.pk %}" data-confirm="{% if target.is_active %}Deactivate {{ target.username }}? They will no longer be able to sign in.{% else %}Reactivate {{ target.username }}?{% endif %}" {% if target.is_active %}data-confirm-tone="danger" data-confirm-ok="Deactivate"{% else %}data-confirm-ok="Activate"{% endif %} data-confirm-title="{% if target.is_active %}Deactivate user{% else %}Activate user{% endif %}">{% csrf_token %}
       <button class="btn {% if target.is_active %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}" type="submit">{% if target.is_active %}<i class="icon-user-x" aria-hidden="true"></i> Deactivate{% else %}<i class="icon-user-check" aria-hidden="true"></i> Activate{% endif %}</button>
     </form>
     {% endif %}
-    {% if perms.accounts.change_user %}<a class="btn btn-primary" href="{% url 'accounts:user_update' target.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit user</a>{% endif %}
+    {% if perms.accounts.change_user and can_manage %}<a class="btn btn-primary" href="{% url 'accounts:user_update' target.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit user</a>{% endif %}
   </div>
 </div>
 
@@ -67,7 +67,7 @@
         {% endfor %}
       </ol>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-scroll-text" message="No recorded activity yet." %}
+      {% include "components/empty_state.html" with icon="icon-scroll-text" message="No recorded activity yet." compact=True %}
       {% endif %}
     </section>
     {% endif %}

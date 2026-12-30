@@ -1,0 +1,6 @@
+{% load ticket_tags %}{% comment %}Preview (eye) and Download buttons of one vendor document `d` - the preview opens in the page dialog
+(components/attachment_preview_modal.html + static/js/attachments.js); without JavaScript it opens in a new tab.{% endcomment %}
+{% with kind=d|preview_kind %}{% url 'vendors:document_preview' d.pk as preview_url %}{% url 'vendors:document_download' d.pk as download_url %}
+{% if kind %}<a class="btn btn-sm btn-ghost" href="{{ preview_url }}" target="_blank" rel="noopener" data-preview="{{ kind }}" data-preview-name="{{ d.original_name }}" data-preview-download="{{ download_url }}" aria-label="View {{ d.title }}" title="View"><i class="icon-eye" aria-hidden="true"></i></a>{% endif %}
+<a class="btn btn-sm btn-ghost" href="{{ download_url }}" aria-label="Download {{ d.title }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+{% endwith %}

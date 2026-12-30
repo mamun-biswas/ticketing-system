@@ -6,19 +6,14 @@
   <button class="tv-icon-btn tv-signin-theme" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme"><i data-theme-icon class="icon-moon" aria-hidden="true"></i></button>
 
   <div class="tv-stub">
+    <picture><source media="(max-width: 991.98px)" srcset="{% static 'img/signin-flame-tall.webp' %}"><img class="tv-stub-art" src="{% static 'img/signin-flame.webp' %}" alt="" width="2400" height="1350"></picture>
     <section class="tv-stub-brand" aria-label="About {{ APP_NAME }}">
       <div class="tv-stub-logo">
         <img class="tv-seal tv-seal-lg" src="{% static 'img/titas-logo-128.png' %}" alt="{{ ORG_NAME }} logo" width="56" height="56">
         <div><div class="tv-stub-app">{{ APP_NAME }}</div><div class="tv-stub-org">{{ ORG_NAME }}</div></div>
       </div>
-      <h2 class="tv-stub-headline">Every issue, every vendor, every fix, on record.</h2>
-      <p class="tv-stub-lede">Raise and track tickets, hold vendors to their service levels and keep the answers in a knowledge base your team owns.</p>
-      <ul class="tv-stub-points">
-        <li><i class="icon-ticket" aria-hidden="true"></i><span>Tickets with service-level clocks</span></li>
-        <li><i class="icon-building-2" aria-hidden="true"></i><span>Vendors, contracts and performance</span></li>
-        <li><i class="icon-book-open-text" aria-hidden="true"></i><span>Knowledge base from resolved tickets</span></li>
-      </ul>
-      <p class="tv-stub-note"><i class="icon-shield-check" aria-hidden="true"></i> For internal use. Every sign-in is recorded.</p>
+      <h2 class="tv-stub-headline">Support that keeps the gas flowing.</h2>
+      <p class="tv-stub-lede">Report a problem, follow its progress and hold vendors to their service levels.</p>
     </section>
 
     <section class="tv-stub-form">
@@ -57,6 +52,7 @@
           <button type="submit" class="btn btn-primary btn-lg w-100 mt-2"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> Sign in</button>
         </form>
         <p class="tv-signin-help"><i class="icon-key-round" aria-hidden="true"></i> Forgot your password? A system administrator can reset it for you.</p>
+        <p class="tv-signin-help"><i class="icon-shield-check" aria-hidden="true"></i> For internal use. Every sign-in is recorded.</p>
       </div>
     </section>
   </div>

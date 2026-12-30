@@ -41,12 +41,12 @@
       </div>
       {% if rules %}
       <div class="table-responsive">
-        <table class="table tv-table tv-table-stack align-middle mb-0">
+        <table class="table tv-table tv-table-stack tv-table-fit align-middle mb-0">
           <caption class="visually-hidden">Escalation rules of {{ policy.name }}</caption>
-          <thead><tr><th scope="col">Target</th><th scope="col">Level</th><th scope="col">Fires at</th><th scope="col">Notifies</th><th scope="col" class="d-none d-xl-table-cell">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Target</th><th scope="col" class="tv-c-level">Level</th><th scope="col" class="tv-c-fires">Fires at</th><th scope="col">Notifies</th><th scope="col" class="tv-c-state tv-from-1440">Status</th><th scope="col" class="tv-col-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
           {% for r in rules %}<tr class="{% if not r.is_active %}tv-row-muted{% endif %}">
-            <td class="tv-col-main fw-medium">{{ r.get_metric_display }}{% if not r.is_active %} <span class="tv-badge tv-badge-inactive d-xl-none">Inactive</span>{% endif %}</td>
+            <td class="tv-col-main fw-medium">{{ r.get_metric_display }}{% if not r.is_active %} <span class="tv-badge tv-badge-inactive tv-until-1440">Inactive</span>{% endif %}</td>
             <td class="tv-num"><span class="visually-hidden">Level </span>L{{ r.level }}</td>
             <td class="text-nowrap"><span class="tv-num">{{ r.at_percent }}%</span>
               {% if r.at_percent >= 100 %}<span class="tv-badge tv-badge-danger"><i class="icon-alarm-clock-off" aria-hidden="true"></i> breach</span>{% else %}<span class="tv-badge tv-badge-warning"><i class="icon-hourglass" aria-hidden="true"></i> warning</span>{% endif %}</td>
@@ -56,7 +56,7 @@
               {% if r.notify_vendor %}<span class="tv-tag">Vendor users</span>{% endif %}
               {% if r.notify_user %}<span class="tv-tag">{{ r.notify_user.display_name }}</span>{% endif %}
             </div></td>
-            <td class="d-none d-xl-table-cell">{% if r.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
+            <td class="tv-from-1440">{% if r.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
             <td class="text-end tv-col-actions">{% if perms.sla.change_escalationrule %}
               <div class="dropdown">
                 <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for level {{ r.level }} {{ r.get_metric_display }} rule"><i class="icon-ellipsis" aria-hidden="true"></i></button>
@@ -72,7 +72,7 @@
         </table>
       </div>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-bell-off" message="No escalation rules" hint="Nobody is alerted when this policy is at risk or breached. Add a rule at, for example, 75% (warning) and 100% (breach)." %}
+      {% include "components/empty_state.html" with icon="icon-bell-off" message="No escalation rules" hint="Nobody is alerted when this policy is at risk or breached. Add a rule at, for example, 75% (warning) and 100% (breach)." compact=True %}
       {% endif %}
     </section>
   </div>

@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import timedelta
 
 from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from apps.incidents import services as incident_services
@@ -37,27 +38,44 @@ def ticket_counts(qs):
     }
 
 
+def per_local_day(qs, field, since):
+    """{local date: number of tickets} for `field` >= since, counted in the database (audit LT-06, Dec 2026).
+
+    Same days as `timezone.localtime(value).date()` in Python (the active time zone, Asia/Dhaka by default), but only
+    one row per day comes back instead of every timestamp (support dashboard 318 -> about 80 ms at 100,000 tickets)."""
+    rows = (qs.order_by().filter(**{f"{field}__gte": since})
+            .annotate(day=TruncDate(field, tzinfo=timezone.get_current_timezone()))
+            .values("day").annotate(n=Count("pk")).values_list("day", "n"))
+    return Counter(dict(rows))
+
+
 def trend(qs, now, days=TREND_DAYS):
     today = timezone.localtime(now).date()
     first = today - timedelta(days=days - 1)
     since = timezone.make_aware(timezone.datetime.combine(first, timezone.datetime.min.time()))
-    created = Counter(timezone.localtime(d).date() for d in qs.filter(created_at__gte=since).values_list("created_at", flat=True))
-    resolved = Counter(timezone.localtime(d).date() for d in qs.filter(resolved_at__gte=since).values_list("resolved_at", flat=True))
+    created = per_local_day(qs, "created_at", since)
+    resolved = per_local_day(qs, "resolved_at", since)
     dates = [first + timedelta(days=i) for i in range(days)]
     return {"type": "bar", "title": f"Last {days} days", "labels": [d.strftime("%d %b") for d in dates],
             "datasets": [{"label": "Created", "data": [created[d] for d in dates]},
                          {"label": "Resolved", "data": [resolved[d] for d in dates]}]}
 
 
-def sla_figures(user, now):
-    states = sla_services.quick_state_counts(sla_services.active_slas(user).filter(ticket__status__in=UNRESOLVED), now)
+def sla_figures(user, now, running=None):
+    """Overdue and at risk exactly as on the SLA overview (`running` = `sla.services.running_figures`), and the compliance
+    of the last 30 days."""
+    counts = (running or sla_services.running_figures(user, now))["counts"]
+    return {"overdue": counts.get("breached", 0), "at_risk": counts.get("at_risk", 0),
+            **sla_services.cached_figures("dashboard", user, lambda: compliance_figures(user, now))}
+
+
+def compliance_figures(user, now):
     rows = sla_services.compliance(user, days=30, now=now)
     done = sum(r["resolved"] for r in rows)
     ok = sum(r["resolution_ok"] for r in rows)
     responded = sum(r["responded"] for r in rows)
     response_ok = sum(r["response_ok"] for r in rows)
-    return {"overdue": states.get("breached", 0), "at_risk": states.get("at_risk", 0),
-            "resolution_pct": round(ok * 100 / done) if done else None, "resolution_total": done,
+    return {"resolution_pct": round(ok * 100 / done) if done else None, "resolution_total": done,
             "response_pct": round(response_ok * 100 / responded) if responded else None, "response_total": responded,
             "by_priority": rows}
 
@@ -72,14 +90,16 @@ def vendor_figures(qs, limit=8):
 
 
 def recent_activity(user, qs, limit=RECENT_LIMIT):
-    """Newest ticket changes the user may see; `qs` = `visible_tickets(user)`.
+    """Newest ticket changes the user may see; `qs` = `visible_tickets(user)` (its rule is applied through
+    `visible_ticket_ids(user)`, the same rows).
 
     People who see every ticket read the newest rows straight from the `(created_at, id)` index; filtering by "all
     tickets" made the database sort the whole history first (audit QUERY-003, Dec 2026)."""
     hidden = [f for f, perm in ticket_services.GATED_HISTORY_FIELDS.items() if not user.has_perm(perm)]
     rows = TicketHistory.objects.select_related("ticket", "actor")
     if not ticket_services.sees_every_ticket(user):
-        rows = rows.filter(ticket__in=qs.values("pk"))
+        # the id sub-query of the same rule as `qs` (UNION form for own tickets: faster here on PostgreSQL, Phase 4)
+        rows = rows.filter(ticket__in=ticket_services.visible_ticket_ids(user))
     if hidden:
         rows = rows.exclude(field__in=hidden)
     return list(rows.order_by("-created_at", "-id")[:limit])
@@ -105,11 +125,10 @@ def pipeline(counts):
             for v, label in S.choices if v not in OPTIONAL_STATUSES or counts["by_status"].get(v)]
 
 
-def attention(user, qs, now):
+def attention(user, qs, running=None):
     """What to look at first: breached/at-risk SLAs (staff with SLA access), otherwise your newest unresolved tickets."""
-    if user.has_perm("sla.view_ticketsla"):
-        rows = sla_services.cached_figures("attention", user,
-                                           lambda: sla_services.overview(user, now=now, limit=ATTENTION_LIMIT))["attention"]
+    if running:
+        rows = running["attention"][:ATTENTION_LIMIT]
         if rows:
             return "sla", [{"ticket": sla.ticket, "state": state,
                             "due": next((m.due_at for m in status.metrics if m.is_open and m.due_at), None)} for sla, status, state in rows]
@@ -159,17 +178,19 @@ def action_items(user, qs, now):
         # latest visible comment from outside the vendor (staff have no vendor: NULL must count, so no plain exclude())
         waiting = unresolved.filter(Q(last_reply_vendor__isnull=True) | ~Q(last_reply_vendor=vendor_id),
                                     last_reply_author__isnull=False)
-        waiting_ids = list(waiting.values_list("pk", flat=True))
-        groups.append({"key": "reply", "title": "Waiting for your reply", "total": len(waiting_ids),
+        # sub-queries, not id lists: a list grows with the vendor's tickets and SQLite refuses more than 32,766
+        # parameters per query (audit QUERY-007, Dec 2026, same limit as QUERY-005)
+        groups.append({"key": "reply", "title": "Waiting for your reply", "total": waiting.count(),
                        "hint": f"{getattr(user.vendor, 'name', 'Your organisation')} was asked something.",
                        "rows": _reply_rows(list(waiting.order_by("last_reply_at")[:ACTION_LIMIT]))})
-        rest = list(unresolved.exclude(pk__in=waiting_ids).order_by("updated_at"))
+        others = unresolved.exclude(pk__in=waiting.values("pk"))
+        rest = list(others.order_by("updated_at"))
         states = {}
         if user.has_perm("sla.view_ticketsla"):
             from apps.sla.models import TicketSLA
 
-            states = {s.ticket_id: sla_services.quick_state(s, now)
-                      for s in TicketSLA.objects.filter(ticket__in=rest).prefetch_related("pauses")}
+            # in working time, like the other SLA figures of the dashboard (owner decision, 26 Dec 2026)
+            states = sla_services.exact_states(TicketSLA.objects.filter(ticket__in=others.order_by().values("pk")), now)
         rest.sort(key=lambda t: (SLA_URGENCY.get(states.get(t.pk), 2), t.updated_at))
         groups.append({"key": "open", "title": f"Open for {user.vendor.name}", "total": len(rest),
                        "hint": "Most urgent first: breached or at-risk service levels, then the longest without an update.",
@@ -212,8 +233,10 @@ def dashboard(user, now=None):
         data["awaiting_approval"] = qs.filter(status=S.APPROVAL).count()
     if user.has_perm("tickets.assign_ticket") and not data["is_vendor_user"]:
         data["unassigned"] = qs.filter(assignee__isnull=True, status__in=UNRESOLVED).count()
+    running = None
     if user.has_perm("sla.view_ticketsla"):
-        data["sla"] = sla_services.cached_figures("dashboard", user, lambda: sla_figures(user, now))
+        running = sla_services.running_figures(user, now)
+        data["sla"] = sla_figures(user, now, running)
     if user.has_perm("vendors.view_vendor") and not data["is_vendor_user"]:
         data["vendors"] = vendor_figures(qs)
     if user.has_perm("incidents.view_incident"):
@@ -225,6 +248,6 @@ def dashboard(user, now=None):
     data["recent"] = recent_activity(user, qs)
     data["greeting"] = greeting(user, now)
     data["pipeline"] = pipeline(counts)
-    data["attention_kind"], data["attention"] = attention(user, qs, now)
+    data["attention_kind"], data["attention"] = attention(user, qs, running)
     data["actions"] = action_items(user, qs, now)
     return data

@@ -1,0 +1,37 @@
+{% comment %}The ticket list of the ticket report. The export has 12-13 columns; on the page related facts stand together, so the list
+   fits without sideways scrolling. Nothing is left out: what has no column at a width stands under the title.{% endcomment %}
+{% load report_tags %}
+<div class="table-responsive tv-table-sticky">
+  <table class="table tv-table tv-table-stack tv-table-fit table-hover align-middle mb-0">
+    <caption class="visually-hidden">{{ s.title }}</caption>
+    <thead><tr>
+      <th scope="col">Ticket</th>
+      <th scope="col" class="tv-c-status">Status, priority</th>
+      <th scope="col" class="tv-c-who tv-from-1200">Requester</th>
+      <th scope="col" class="tv-c-person">Assignee, vendor</th>
+      <th scope="col" class="tv-c-datetime tv-from-1300">Created</th>
+      <th scope="col" class="tv-c-datetime tv-from-1200">Resolved</th>
+      {% if s.columns|has_column:"SLA" %}<th scope="col" class="tv-c-state">SLA</th>{% endif %}
+    </tr></thead>
+    <tbody>
+      {% for row in item.rows %}{% with r=row|by_label:s.columns %}<tr>
+        <td class="tv-col-main">
+          <div class="tv-row-ref"><span class="tv-ref">{{ r.ticket|report_cell:"link" }}</span><span class="tv-sep" aria-hidden="true">·</span><span class="tv-row-cat" title="{{ r.category }}">{{ r.category }}</span></div>
+          <span class="fw-medium">{{ r.title }}</span>
+          <div class="tv-row-meta tv-until-1300">
+            <span class="tv-until-1200"><span class="text-secondary">Requester</span> {{ r.requester }}{% if r.department %}, {{ r.department }}{% endif %}</span>
+            <span class="tv-num"><span class="text-secondary">Created</span> {{ r.created|report_cell:"datetime" }}</span>
+            {% if r.resolved %}<span class="tv-num tv-until-1200"><span class="text-secondary">Resolved</span> {{ r.resolved|report_cell:"datetime" }} ({{ r.resolution_time|report_cell:"hours" }})</span>{% endif %}
+          </div>
+        </td>
+        <td>{% include "tickets/_badges.html" with kind="status" value=r.status|status_value label=r.status %}
+          <div class="mt-1"><span class="tv-prio tv-prio-{{ r.priority|lower }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ r.priority }}</span></div></td>
+        <td class="tv-from-1200">{{ r.requester }}{% if r.department %}<div class="tv-cell-sub">{{ r.department }}</div>{% endif %}</td>
+        <td>{% if r.assignee %}{{ r.assignee }}{% else %}<span class="text-secondary">Unassigned</span>{% endif %}{% if r.vendor and r.vendor not in r.assignee %}<div class="tv-cell-sub">{{ r.vendor }}</div>{% endif %}</td>
+        <td class="tv-num tv-from-1300">{{ r.created|report_cell:"datetime" }}</td>
+        <td class="tv-num tv-from-1200">{% if r.resolved %}{{ r.resolved|report_cell:"datetime" }}<div class="tv-cell-sub">after {{ r.resolution_time|report_cell:"hours" }}</div>{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+        {% if s.columns|has_column:"SLA" %}<td>{% if r.sla %}<span class="visually-hidden">SLA: </span><span class="tv-badge {% if r.sla == 'Breached' %}tv-badge-danger{% elif r.sla == 'Met' %}tv-badge-done{% else %}tv-badge-info{% endif %}">{{ r.sla }}</span>{% else %}<span class="text-secondary">—</span>{% endif %}</td>{% endif %}
+      </tr>{% endwith %}{% endfor %}
+    </tbody>
+  </table>
+</div>

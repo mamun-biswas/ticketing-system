@@ -1,7 +1,7 @@
 """Business rules for user management (views stay thin)."""
 from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.utils import timezone
 
 from .models import RoleProfile, User
@@ -19,10 +19,69 @@ def visible_users(actor):
     return qs
 
 
+# ------------------------------------------------------------------ delegation limits (audit SEC-008, Dec 2026)
+# A person who manages users may only give roles - and only manage users - within their own permissions, the same
+# rule role editing already follows (`assignable_permissions`). Default roles are unaffected: only the System
+# Administrator role holds the user-management permissions, and it holds every permission.
+# Permissions are read from roles and direct grants, never with `get_all_permissions()`: Django reports *no*
+# permissions for a deactivated account, which would make a deactivated administrator look harmless.
+
+def _permission_names(user_ids):
+    """{user id: {"app_label.codename", ...}} from roles and direct grants, whether the account is active or not."""
+    result = {pk: set() for pk in user_ids}
+    via_roles = User.groups.through.objects.filter(user_id__in=user_ids, group__permissions__isnull=False).values_list(
+        "user_id", "group__permissions__content_type__app_label", "group__permissions__codename")
+    direct = User.user_permissions.through.objects.filter(user_id__in=user_ids).values_list(
+        "user_id", "permission__content_type__app_label", "permission__codename")
+    for rows in (via_roles, direct):
+        for pk, app_label, codename in rows:
+            result[pk].add(f"{app_label}.{codename}")
+    return result
+
+
+def _actor_permissions(actor):
+    return actor.get_all_permissions() if actor.is_active else set()
+
+
+def assignable_roles(actor):
+    """Roles the actor may give or take away: every role for a superuser, otherwise the roles whose permissions the
+    actor holds himself."""
+    roles = Group.objects.order_by("name")
+    if actor.is_superuser:
+        return roles
+    own = _actor_permissions(actor)
+    needed = {}
+    for pk, app_label, codename in Group.permissions.through.objects.values_list(
+            "group_id", "permission__content_type__app_label", "permission__codename"):
+        needed.setdefault(pk, set()).add(f"{app_label}.{codename}")
+    return roles.exclude(pk__in=[pk for pk, perms in needed.items() if not perms <= own])
+
+
+def unmanageable_user_ids(actor, users):
+    """Ids of the given users the actor may not edit, activate/deactivate or reset the password of: superusers (for
+    non-superusers) and users holding a permission the actor does not hold."""
+    users = list(users)
+    if actor.is_superuser:
+        return set()
+    own = _actor_permissions(actor)
+    held = _permission_names([u.pk for u in users])
+    return {u.pk for u in users if u.is_superuser or not held[u.pk] <= own}
+
+
+def can_manage_user(actor, target):
+    return target.pk not in unmanageable_user_ids(actor, [target])
+
+
+def check_can_manage_user(actor, target):
+    if not can_manage_user(actor, target):
+        raise PermissionDenied("You cannot change a user who has permissions you do not have yourself.")
+
+
 def set_user_active(*, actor, target, active):
     """Activate/deactivate a user. Users cannot deactivate themselves."""
     if target.is_superuser and not actor.is_superuser:
         raise PermissionDenied
+    check_can_manage_user(actor, target)
     if target.pk == actor.pk and not active:
         raise ValidationError("You cannot deactivate your own account.")
     target.is_active = active
@@ -233,11 +292,18 @@ def role_members(actor, role):
     from apps.tickets.services import ACTIVE_STATUSES
 
     members = list(User.objects.filter(groups=role).order_by("username"))
+    # one query each for all members (audit QUERY-012, Dec 2026: three per member before)
+    ids = User.objects.filter(groups=role).order_by().values("pk")
+    roles = {}
+    for user_id, name in (User.groups.through.objects.filter(user__in=ids).exclude(group=role).order_by("group__name")
+                          .values_list("user_id", "group__name")):
+        roles.setdefault(user_id, []).append(name)
+    tickets = dict(Ticket.objects.filter(assignee__in=ids, status__in=ACTIVE_STATUSES).order_by()
+                   .values_list("assignee").annotate(n=Count("pk")))
+    incidents = dict(Incident.objects.filter(owner__in=ids).exclude(
+        status__in=(Incident.Status.RESOLVED, Incident.Status.CLOSED)).order_by().values_list("owner").annotate(n=Count("pk")))
     for m in members:
-        m.other_roles = list(m.groups.exclude(pk=role.pk).order_by("name").values_list("name", flat=True))
-        m.open_tickets = Ticket.objects.filter(assignee=m, status__in=ACTIVE_STATUSES).count()
-        m.open_incidents = Incident.objects.filter(owner=m).exclude(
-            status__in=(Incident.Status.RESOLVED, Incident.Status.CLOSED)).count()
+        m.other_roles, m.open_tickets, m.open_incidents = roles.get(m.pk, []), tickets.get(m.pk, 0), incidents.get(m.pk, 0)
     return members
 
 
@@ -266,6 +332,8 @@ def delete_role(*, actor, role, replacement=None, request=None):
             raise ValidationError("Choose another role for the members.")
         if not actor.has_perm("accounts.assign_user_roles"):
             raise PermissionDenied
+        if not assignable_roles(actor).filter(pk=replacement.pk).exists():  # SEC-008
+            raise PermissionDenied("You can only give roles whose permissions you have yourself.")
     members = list(User.objects.filter(groups=role).order_by("username"))
     for user in members:
         before = sorted(user.groups.values_list("name", flat=True))

@@ -19,3 +19,6 @@ mammoth>=1.13,<2
 python-pptx>=1.0.2,<2
 xlrd>=2.0,<3
 defusedxml>=0.7,<1
+# Optional at-rest encryption of backups (VAPT F-06): AES-256-GCM via the cryptography library (binary wheels,
+# no compiler). Only used when BACKUP_ENCRYPTION_KEY is set; harmless to have installed when it is not.
+cryptography>=42,<48

@@ -73,38 +73,28 @@
 </section>
 {% endif %}
 
-{% if result.chart %}
+{% if result.chart.type == "doughnut" %}
+{# the ring and the table with the same figures side by side #}
+<div class="row g-4 mb-4">
+  <div class="col-xl-5"><section class="tv-card h-100 d-flex flex-column" aria-labelledby="chartTitle">
+    <div class="tv-card-header"><h2 class="h3 m-0" id="chartTitle">{{ result.chart.title }}</h2></div>
+    <div class="tv-card-body tv-donut flex-grow-1">
+      <div class="tv-donut-ring"><canvas data-chart="report-chart" aria-label="{{ result.chart.title }}" role="img"></canvas><div class="tv-donut-total"><b class="tv-num" data-chart-total></b>tickets</div></div>
+      <ul class="tv-chart-legend" data-chart-legend aria-label="{{ result.chart.title }}"></ul>
+    </div>
+  </section></div>
+  <div class="col-xl-7 min-w-0">{% for item in sections|slice:":1" %}{% include "reports/_section.html" with s=item.section n=1 first=True %}{% endfor %}</div>
+</div>
+{% elif result.chart %}
 <section class="tv-card mb-4" aria-labelledby="chartTitle">
   <div class="tv-card-header"><h2 class="h3 m-0" id="chartTitle">{{ result.chart.title }}</h2></div>
-  <div class="tv-card-body"><div class="tv-chart{% if result.chart.type == 'doughnut' %} tv-chart-sm{% endif %}"><canvas data-chart="report-chart" aria-label="{{ result.chart.title }}" role="img"></canvas></div></div>
+  <div class="tv-card-body"><div class="tv-chart"><canvas data-chart="report-chart" aria-label="{{ result.chart.title }}" role="img"></canvas></div></div>
 </section>
-{{ result.chart|json_script:"report-chart" }}
 {% endif %}
+{% if result.chart %}{{ result.chart|json_script:"report-chart" }}{% endif %}
 
-{% for item in sections %}{% with s=item.section %}
-<section class="tv-card mb-4" aria-labelledby="section-{{ forloop.counter }}">
-  <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
-    <h2 class="h3 m-0" id="section-{{ forloop.counter }}">{{ s.title }}</h2>
-    {% if item.page_obj %}<span class="small text-secondary tv-num">{{ item.page_obj.paginator.count }} row{{ item.page_obj.paginator.count|pluralize }}</span>{% endif %}
-  </div>
-  {% if item.rows %}
-  <div class="table-responsive tv-table-sticky">
-    <table class="table tv-table table-hover align-middle mb-0 tv-report-table">
-      <caption class="visually-hidden">{{ s.title }}</caption>
-      <thead><tr>{% for c in s.columns %}<th scope="col" class="{% if c.kind|is_numeric_kind %}text-end{% endif %}">{{ c.label }}</th>{% endfor %}</tr></thead>
-      <tbody>
-        {% for row in item.rows %}<tr>{% for value, c in row|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}{% if c.kind == 'text' and forloop.counter == 2 and s.key == 'tickets' %} tv-wrap{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endfor %}
-        {% if s.totals and not item.page_obj %}<tr class="tv-total-row">{% for value, c in s.totals|zip_columns:s.columns %}<td class="{% if c.kind|is_numeric_kind %}text-end tv-num{% endif %}">{{ value|report_cell:c.kind }}</td>{% endfor %}</tr>{% endif %}
-      </tbody>
-    </table>
-  </div>
-  {% if item.page_obj and item.page_obj.paginator.num_pages > 1 %}{% include "components/pagination.html" with page_obj=item.page_obj querystring=querystring %}{% endif %}
-  {% else %}
-  {% include "components/empty_state.html" with icon="icon-chart-column" message="No data for the selected filters." hint="Try a longer period or remove a filter." %}
-  {% endif %}
-  {% if s.note %}<div class="tv-card-foot small text-secondary d-flex gap-2"><i class="icon-info mt-1" aria-hidden="true"></i><span>{{ s.note }}</span></div>{% endif %}
-</section>
-{% endwith %}{% endfor %}
+{% for item in sections %}{% if result.chart.type != "doughnut" or not forloop.first %}{% include "reports/_section.html" with s=item.section n=forloop.counter first=False %}{% endif %}
+{% endfor %}
 {% endif %}
 {% endblock %}
 {% block extra_js %}<script src="{% asset 'vendor/chartjs/chart.umd.js' %}"></script><script src="{% asset 'js/charts.js' %}"></script>{% endblock %}

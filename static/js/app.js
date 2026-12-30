@@ -318,11 +318,14 @@
     var section = box.closest("section[aria-labelledby]");
     var heading = section && document.getElementById(section.getAttribute("aria-labelledby"));
     var caption = box.querySelector("caption");
-    return (caption && caption.textContent.trim()) || (heading && heading.textContent.trim()) || "Table";
+    return (caption && caption.textContent.trim()) || (heading && heading.textContent.trim()) || (box.matches("pre") ? "Code" : "Table");
   }
   function sync() {
-    document.querySelectorAll(".table-responsive").forEach(function (box) {
-      var scrolls = box.scrollWidth > box.clientWidth || (getComputedStyle(box).overflowY !== "hidden" && box.scrollHeight > box.clientHeight);
+    document.querySelectorAll(".table-responsive, .kb-body pre").forEach(function (box) {  // phase 5: also long code lines in articles
+      // UI polish phase 3: a list that fits its card scrolls with the page and gets a sticky header (CSS: .tv-fits)
+      var fits = box.classList.contains("tv-table-sticky") && box.scrollWidth <= box.clientWidth;
+      box.classList.toggle("tv-fits", fits);
+      var scrolls = !fits && (box.scrollWidth > box.clientWidth || (getComputedStyle(box).overflowY !== "hidden" && box.scrollHeight > box.clientHeight));
       if (scrolls && !box.hasAttribute("tabindex")) {
         box.setAttribute("tabindex", "0"); box.setAttribute("role", "region"); box.setAttribute("aria-label", label(box) + " (scrollable)");
         box.setAttribute("data-tv-scroll-region", "");
@@ -570,6 +573,13 @@
       }
       return out;
     }
+    // Label with the typed letters in bold (UI polish phase 2); built from text nodes, never from HTML.
+    function mark(el, text, term) {
+      var at = term ? text.toLowerCase().indexOf(term.toLowerCase()) : -1;
+      if (at === -1) { el.textContent = text; return; }
+      var m = document.createElement("mark"); m.textContent = text.slice(at, at + term.length);
+      el.append(text.slice(0, at), m, text.slice(at + term.length));
+    }
     function render() {
       results = build(input.value);
       active = Math.min(active, Math.max(results.length - 1, 0));
@@ -583,7 +593,7 @@
         li.setAttribute("aria-selected", i === active ? "true" : "false");
         li.dataset.index = i;
         var icon = document.createElement("i"); icon.className = r.icon; icon.setAttribute("aria-hidden", "true");
-        var label = document.createElement("span"); label.className = "tv-palette-label"; label.textContent = r.label;
+        var label = document.createElement("span"); label.className = "tv-palette-label"; mark(label, r.label, r.section === "Search" ? "" : input.value.trim());
         li.appendChild(icon); li.appendChild(label);
         // Group heading above each section (visual refinement phase 2). Hidden from screen readers; the section name is
         // part of each option's name instead ("Tickets, Tickets"), so listbox children stay options only.
@@ -656,6 +666,7 @@
     document.querySelectorAll("[data-palette-open]").forEach(function (b) { b.addEventListener("click", open); });
     if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {  // show the key Mac users press
       document.querySelectorAll("[data-kbd-mod]").forEach(function (k) { k.textContent = "\u2318K"; });
+      document.querySelectorAll("[data-kbd-ctrl], [data-kbd-ctrl-text]").forEach(function (k) { k.textContent = "\u2318"; });
     }
     document.querySelectorAll("[data-shortcuts-open]").forEach(function (b) { b.addEventListener("click", openShortcuts); });
 

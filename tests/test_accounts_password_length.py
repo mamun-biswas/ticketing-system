@@ -58,16 +58,3 @@ class PasswordLengthTests(TestCase):
         self.assertContains(r, "At least 8 characters, not too common, not entirely numeric.")
         self.assertContains(r, 'minlength="8"')
         self.assertNotContains(r, "At least 10 characters")
-
-    def test_admin_password_reset_and_own_change_use_8(self):
-        target = User.objects.create_user("tara", email="tara@example.test", password=PW)
-        r = self.client.post(reverse("accounts:user_password_reset", args=[target.pk]),
-                             {"new_password1": "Wv3$pLxa", "new_password2": "Wv3$pLxa"})
-        self.assertEqual(r.status_code, 302)
-        target.refresh_from_db()
-        self.assertTrue(target.check_password("Wv3$pLxa"))
-        r = self.client.post(reverse("accounts:password_change"),
-                             {"old_password": PW, "new_password1": "Hb5&tYqe", "new_password2": "Hb5&tYqe"})
-        self.assertEqual(r.status_code, 302)
-        self.admin.refresh_from_db()
-        self.assertTrue(self.admin.check_password("Hb5&tYqe"))

@@ -14,18 +14,6 @@
   </div>
 </div>
 
-{% if check_job.is_stale %}
-<div class="tv-callout tv-callout-warn mb-4" role="status">
-  <i class="icon-alarm-clock-off" aria-hidden="true"></i>
-  <span><b>Automatic SLA checks are not running.</b>
-    {% if check_job.last_ok %}Last scheduled check: {{ check_job.last_ok.started_at|date:"d M Y H:i" }}.{% else %}No scheduled check has run yet.{% endif %}
-    Breach and escalation alerts are late until the job runner is running. Start the system with <code>run.bat</code>
-    (or <code>run_production.bat</code>) - it opens a minimised <i>scheduled jobs</i> window that must stay open - or run
-    <code>python manage.py run_jobs</code>, or register the jobs once with <code>scripts\register_tasks.bat</code>.
-    {% if check_job.last_run and check_job.last_run.status == "failed" %}The last check failed: {{ check_job.last_run.message|truncatechars:160 }}{% endif %}</span>
-</div>
-{% endif %}
-
 <section class="tv-card tv-kpis mb-4" aria-label="Unresolved tickets by SLA state">
   {% for key, label, count in kpis %}
   <div class="tv-kpi tv-sla-kpi tv-sla-{{ key }}{% if key == 'breached' and count %} is-hot{% endif %}">
@@ -74,22 +62,22 @@
     </nav>
   </div>
   <div class="table-responsive">
-    <table class="table tv-table align-middle mb-0">
+    <table class="table tv-table tv-compliance align-middle mb-0">
       <caption class="visually-hidden">Targets kept by priority in the last {{ days }} days</caption>
       <thead><tr><th scope="col">Priority</th><th scope="col" class="text-end">Answered</th><th scope="col" class="tv-col-meter">Response target kept</th><th scope="col" class="text-end">Resolved</th><th scope="col" class="tv-col-meter">Resolution target kept</th></tr></thead>
       <tbody>
       {% for row in compliance %}<tr>
         <th scope="row" class="fw-medium">{{ row.label }}</th>
-        <td class="text-end tv-num">{{ row.responded }}</td>
+        <td class="text-end tv-num" data-label="Answered">{{ row.responded }}</td>
         <td>{% include "sla/_pct_meter.html" with pct=row.response_pct what="Response target kept" %}</td>
-        <td class="text-end tv-num">{{ row.resolved }}</td>
+        <td class="text-end tv-num" data-label="Resolved">{{ row.resolved }}</td>
         <td>{% include "sla/_pct_meter.html" with pct=row.resolution_pct what="Resolution target kept" %}</td>
       </tr>{% endfor %}
       </tbody>
     </table>
   </div>
   <div class="tv-card-foot small text-secondary">
-    Tickets answered or resolved in the last {{ days }} days.
+    Tickets answered or resolved in the last {{ days }} days; the bars show how many of them met the target.
     {% if perms.reports.view_sla_reports %}<a href="{% url 'reports:detail' 'sla' %}">Open the SLA report</a> for details and export.{% endif %}
   </div>
 </section>

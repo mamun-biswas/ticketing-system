@@ -256,7 +256,9 @@ class LibreOfficeConversionTests(PreviewCase):
         self.assertEqual(cmd[0], "/opt/soffice")
         self.assertIn("--headless", cmd)
         self.assertTrue(any(a.startswith("-env:UserInstallation=file://") for a in cmd))  # own profile per run
-        self.assertTrue((Path(settings.MEDIA_ROOT) / "previews" / f"ticket-attachment-{attachment.pk}.pdf").is_file())
+        # the cache name also holds the stored file's random name (audit SEC-013, Dec 2026)
+        stored = Path(attachment.file.name).stem
+        self.assertTrue((Path(settings.MEDIA_ROOT) / "previews" / f"ticket-attachment-{attachment.pk}-{stored}.pdf").is_file())
 
     def test_failed_conversion_falls_back_to_built_in_preview(self):
         attachment = self.attach("faults.xlsx", xlsx_bytes())

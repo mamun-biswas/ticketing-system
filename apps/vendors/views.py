@@ -3,18 +3,20 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, Min, Prefetch, Q
-from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import form_changes, log_action, log_changes
-from apps.common.uploads import content_type_for
+from apps.common import file_views
+from apps.common.stored_files import atomic_with_files
 from apps.common.views import PageSizeMixin, PermMixin, SortMixin, filter_chips, querystring_without_page
 
 from . import services
@@ -280,6 +282,8 @@ class ContractUpdateView(ChildUpdateView):
         return reverse("vendors:contract_detail", args=[self.object.pk])
 
 
+# The file is checked and scanned before the transaction starts; document and audit entry are saved together (DB-009).
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class DocumentCreateView(ChildCreateView):
     permission_required = "vendors.add_vendordocument"
     form_class = VendorDocumentForm
@@ -290,6 +294,10 @@ class DocumentCreateView(ChildCreateView):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
         return kwargs
+
+    def form_valid(self, form):
+        with atomic_with_files():
+            return super().form_valid(form)
 
     def extra_changes(self, form):
         info = form.upload_info
@@ -413,20 +421,35 @@ class ContractDetailView(PermMixin, DetailView):
 
 
 # ------------------------------------------------------------------ protected download
+def _visible_document(request, pk):
+    """A document the user may open (permission + confidential rule at queryset level; hidden = 404)."""
+    if not request.user.has_perm("vendors.view_vendordocument"):
+        raise PermissionDenied
+    return get_object_or_404(services.visible_documents(request.user), pk=pk)
+
+
+@login_required
+def document_preview(request, pk):
+    """View a document without downloading it: same access checks and audit as a download (`mode: preview`);
+    the response is built by apps/common/file_views.py (shared with ticket and article attachments)."""
+    doc = _visible_document(request, pk)
+    name = doc.original_name
+    file_views.previewable(name)
+    path = file_views.stored_path(doc.file)
+    response = file_views.preview_response(request, path=path, name=name, cache_key=f"vendor-document-{doc.pk}",
+                                           download_url=reverse("vendors:document_download", args=[doc.pk]))
+    log_action(actor=request.user, action=AuditAction.DOWNLOAD, obj=doc,
+               changes={"file": [None, name], "mode": [None, "preview"]}, request=request)
+    return response
+
+
 @login_required
 def document_download(request, pk):
     """The only way to get a stored file: permission-checked, confidential-aware, audited."""
-    if not request.user.has_perm("vendors.view_vendordocument"):
-        raise PermissionDenied
-    doc = get_object_or_404(services.visible_documents(request.user), pk=pk)
-    try:
-        handle = doc.file.open("rb")
-    except (FileNotFoundError, ValueError) as exc:
-        raise Http404("The stored file is missing.") from exc
+    doc = _visible_document(request, pk)
+    # the shared helper (same as ticket and article attachments) opens the file - 404 if missing - and sets the
+    # download headers; it used to be repeated here (audit CODE-003, Dec 2026)
+    response = file_views.download_response(doc.file, doc.original_name)
     log_action(actor=request.user, action=AuditAction.DOWNLOAD, obj=doc,
                changes={"file": [None, doc.original_name]}, request=request)
-    response = FileResponse(handle, as_attachment=True, filename=doc.original_name,
-                            content_type=content_type_for(doc.original_name))
-    response["X-Content-Type-Options"] = "nosniff"
-    response["Cache-Control"] = "private, no-store"
     return response

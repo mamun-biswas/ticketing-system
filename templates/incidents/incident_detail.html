@@ -31,6 +31,12 @@
   </div>
 </div>
 
+<nav class="tv-segmented d-lg-none mb-4" aria-label="Sections on this page">
+  <a href="#activityCard">Timeline</a>
+  <a href="#details">Details</a>
+  {% if status_form %}<a href="#changeStatus">Change status</a>{% endif %}
+</nav>
+
 <div class="row g-4">
   <div class="col-xl-8 col-lg-7 min-w-0">
     <section class="tv-card mb-4" aria-labelledby="descTitle">
@@ -45,11 +51,11 @@
 
     {% if has_documentation %}
     <section class="tv-resolution mb-4" aria-labelledby="docTitle">
-      <div class="tv-resolution-head"><i class="icon-book-check" aria-hidden="true"></i><h2 class="h3 m-0" id="docTitle">Resolution documentation</h2>
+      <div class="tv-resolution-head"><span class="tv-resolution-icon" aria-hidden="true"><i class="icon-book-check"></i></span><h2 class="h3 m-0" id="docTitle">Resolution documentation</h2>
         {% if can_document %}<a class="btn btn-sm btn-ghost ms-auto" href="{% url 'incidents:incident_document' incident.pk %}"><i class="icon-pencil" aria-hidden="true"></i> Edit</a>{% endif %}</div>
-      {% if incident.resolution_notes %}<h3 class="tv-doc-title">What was done</h3><div class="tv-pre mb-3">{{ incident.resolution_notes }}</div>{% endif %}
-      {% if incident.root_cause %}<h3 class="tv-doc-title">Root cause</h3><div class="tv-pre mb-3">{{ incident.root_cause }}</div>{% endif %}
-      {% if incident.preventive_actions %}<h3 class="tv-doc-title">Preventive actions</h3><div class="tv-pre">{{ incident.preventive_actions }}</div>{% endif %}
+      {% if incident.resolution_notes %}<div class="tv-resolution-part"><h3 class="tv-doc-title">What was done</h3><div class="tv-pre">{{ incident.resolution_notes }}</div></div>{% endif %}
+      {% if incident.root_cause %}<div class="tv-resolution-part"><h3 class="tv-doc-title">Root cause</h3><div class="tv-pre">{{ incident.root_cause }}</div></div>{% endif %}
+      {% if incident.preventive_actions %}<div class="tv-resolution-part"><h3 class="tv-doc-title">Preventive actions</h3><div class="tv-pre">{{ incident.preventive_actions }}</div></div>{% endif %}
     </section>
     {% elif can_document %}
     <section class="tv-card tv-card-body mb-4 tv-doc-empty" aria-label="Resolution documentation">
@@ -63,7 +69,7 @@
     <section class="tv-card mb-4" aria-labelledby="linksTitle">
       <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0" id="linksTitle">Linked tickets <span class="tv-count-inline">{{ links|length }}</span></h2></div>
       {% if links %}
-      <ul class="tv-linklist">
+      <ul class="tv-linklist tv-linklist-wrap">
         {% for link, can_open in links %}
         <li>
           <div class="min-w-0">
@@ -78,7 +84,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-link" message="No tickets linked yet." hint="Link the tickets users raised about this incident so they can be updated together." %}
+      {% include "components/empty_state.html" with icon="icon-link" message="No tickets linked yet." hint="Link the tickets users raised about this incident so they can be updated together." compact=True %}
       {% endif %}
       {% if link_form %}
       <form method="post" action="{% url 'incidents:incident_link' incident.pk %}" class="tv-inline-form" novalidate>{% csrf_token %}
@@ -90,7 +96,7 @@
       {% endif %}
     </section>
 
-    <section class="tv-card" aria-labelledby="timelineTitle">
+    <section class="tv-card tv-anchor" id="activityCard" aria-labelledby="timelineTitle">
       <div class="tv-card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
         <h2 class="h3 m-0" id="timelineTitle">Timeline</h2>
         <div class="tv-segmented" role="group" aria-label="Show timeline" data-activity-filter>
@@ -106,6 +112,7 @@
             <span class="tv-avatar tv-avatar-lg" aria-hidden="true">{% if u.author %}{{ u.author|initials }}{% else %}SY{% endif %}</span>
             <div class="tv-msg">
               <div class="tv-msg-head"><strong>{% if u.author %}{{ u.author.display_name }}{% else %}{{ u.author_username|default:"System" }}{% endif %}</strong>
+                {% if u.author.vendor %}<span class="small text-secondary">{{ u.author.vendor.name }}</span>{% endif %}
                 <span class="tv-badge tv-badge-info"><i class="icon-megaphone" aria-hidden="true"></i> Update</span>
                 <time class="tv-stream-time ms-auto" datetime="{{ u.created_at|date:'c' }}" title="{{ u.created_at|date:'d M Y H:i' }}">{{ u.created_at|ago }}</time></div>
               <div class="tv-pre tv-prose">{{ u.message }}</div>
@@ -141,7 +148,7 @@
   </div>
 
   <aside class="col-xl-4 col-lg-5" aria-label="Incident details and actions">
-    <section class="tv-card mb-4" aria-labelledby="propsTitle">
+    <section class="tv-card tv-anchor mb-4" id="details" aria-labelledby="propsTitle">
       <div class="tv-card-header"><h2 class="h3 m-0" id="propsTitle">Details</h2></div>
       <dl class="tv-props">
         <dt>Status</dt><dd>{% include "incidents/_badges.html" with kind="status" value=incident.status label=incident.get_status_display %}</dd>
@@ -149,8 +156,8 @@
         <dt>Affected service</dt><dd>{{ incident.affected_service|or_dash }}</dd>
         <dt>Owner</dt>
         <dd class="tv-props-row">
-          {% if incident.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ incident.owner|initials }}</span>{{ incident.owner.display_name }}</span>{% else %}<span class="text-secondary">Unassigned</span>{% endif %}
-          {% if assign_form %}<button class="btn btn-sm btn-ghost tv-props-edit" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel" aria-expanded="{% if assign_form.errors %}true{% else %}false{% endif %}" aria-controls="assignPanel">Change</button>{% endif %}
+          {% if incident.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ incident.owner|initials }}</span><span>{{ incident.owner.display_name }}</span></span>{% else %}<span class="text-secondary">Unassigned</span>{% endif %}
+          {% if assign_form %}<button class="btn btn-sm btn-ghost tv-props-edit" type="button" data-bs-toggle="collapse" data-bs-target="#assignPanel" aria-expanded="{% if assign_form.errors %}true{% else %}false{% endif %}" aria-controls="assignPanel" aria-label="Change owner or vendor" title="Change owner or vendor"><i class="icon-pencil" aria-hidden="true"></i></button>{% endif %}
         </dd>
         <dt>Vendor</dt><dd>{% if incident.vendor %}{% if perms.vendors.view_vendor %}<a href="{% url 'vendors:vendor_detail' incident.vendor_id %}">{{ incident.vendor.name }}</a>{% else %}{{ incident.vendor.name }}{% endif %}{% else %}<span class="text-secondary">None</span>{% endif %}</dd>
         <dt>Reported by</dt><dd>{{ incident.reported_by.display_name }}</dd>
@@ -171,7 +178,7 @@
     </section>
 
     {% if status_form %}
-    <section class="tv-card mb-4" aria-labelledby="statusTitle">
+    <section class="tv-card tv-anchor mb-4" id="changeStatus" aria-labelledby="statusTitle">
       <div class="tv-card-header"><h2 class="h3 m-0" id="statusTitle">Change status</h2></div>
       <form method="post" action="{% url 'incidents:incident_status' incident.pk %}" class="tv-card-body" novalidate data-status-form>{% csrf_token %}
         {% include "components/form_field.html" with field=status_form.status %}

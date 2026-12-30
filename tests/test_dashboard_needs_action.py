@@ -164,7 +164,7 @@ class VendorTests(Base):
         at_risk = self.assigned("At risk one")
         Ticket.objects.filter(pk=old.pk).update(updated_at=timezone.now() - timezone.timedelta(days=3))
         states = {breached.pk: "breached", at_risk.pk: "at_risk"}
-        with mock.patch.object(sla_services, "quick_state", side_effect=lambda sla, now=None: states.get(sla.ticket_id, "running")):
+        with mock.patch.object(sla_services, "exact_states", return_value=states):
             rest = self.group(self.card(self.vuser), "Open for Acme Software")
         order = [rest.index(t) for t in ("Breached one", "At risk one", "Oldest quiet")]
         self.assertEqual(order, sorted(order))

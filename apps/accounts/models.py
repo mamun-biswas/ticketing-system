@@ -79,6 +79,10 @@ class User(AbstractUser):
     # Set for staff of an external vendor organisation ("vendor users"); they only see tickets assigned to it.
     vendor = models.ForeignKey("vendors.Vendor", null=True, blank=True, on_delete=models.PROTECT,
                                related_name="users")
+    # Somebody else knows the password (audit SEC-015, Dec 2026): set when an administrator creates the account or resets
+    # the password, cleared when the person chooses an own one. `PasswordChangeRequiredMiddleware` enforces it. The
+    # database default keeps the previous release working after a rollback.
+    must_change_password = models.BooleanField(default=False, db_default=False, editable=False)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 

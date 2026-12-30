@@ -14,14 +14,15 @@ Concepts
 import logging
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from types import SimpleNamespace
 from datetime import timedelta
 from typing import Optional
 
 from django.conf import settings
-from django.db.models import Count, Prefetch, Q
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Count, Q
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
@@ -196,7 +197,9 @@ def _pauses(sla):
     return list(prefetched) if prefetched is not None else list(sla.pauses.all())
 
 
-def evaluate(sla, now=None, cache=None):
+def evaluate(sla, now=None, cache=None, with_due=True):
+    """Exact state of both metrics. `with_due=False` skips the due dates (the costliest part of the clock work) and
+    leaves `due_at` None; states, elapsed time and percentages are the same (used to rank many SLAs, audit D1)."""
     now = now or timezone.now()
     clock = get_clock(sla.policy.calendar, cache)
     pauses = _pauses(sla)
@@ -207,7 +210,7 @@ def evaluate(sla, now=None, cache=None):
         flagged = sla.response_breached if kind == "response" else sla.resolution_breached
         elapsed = effective_elapsed(clock, sla.start_at, pauses, completed or now)
         percent = elapsed / target * 100 if target else 0
-        due = compute_due(clock, sla.start_at, target, pauses)
+        due = compute_due(clock, sla.start_at, target, pauses) if with_due else None
         if completed is not None:
             state = "met_late" if (elapsed > target or flagged) else "met"
         elif percent >= 100 or flagged:
@@ -220,6 +223,13 @@ def evaluate(sla, now=None, cache=None):
             state = "running"
         metrics.append(MetricStatus(kind, state, target // 60, elapsed, percent, due, completed))
     return SLAStatus(metrics[0], metrics[1], sla.is_paused, sla.pause_reason)
+
+
+def _note_commit(sla):
+    """Set `sla.committed` once the current save is really committed (at once when no transaction is open); a rollback
+    drops it. Call it first inside a transaction, so that nothing else that runs after the commit can prevent it.
+    `run_check` needs this also when a later step of the same ticket fails (audit PERF-011)."""
+    transaction.on_commit(lambda: setattr(sla, "committed", True))
 
 
 def record_breach(sla, kind, when):
@@ -244,20 +254,40 @@ def refresh(sla, now=None, cache=None):
             setattr(sla, at_attr, metric.due_at or now)
             update += [flag_attr, at_attr]
             newly.append(metric.kind)
+    if newly:
+        # Several SLA checks can run at the same moment (job runner and Task Scheduler, or one per server process): only
+        # the one that switches the flag from False to True records the breach, so it is recorded once (Phase 4, Dec
+        # 2026; before, both recorded it - a duplicate history line and audit entry).
+        update = [f for f in update if not f.endswith(("_breached", "_breached_at"))]
+        claimed = []
+        for kind in newly:
+            with transaction.atomic():
+                won = TicketSLA.objects.filter(pk=sla.pk, **{f"{kind}_breached": False}).update(
+                    **{f"{kind}_breached": True, f"{kind}_breached_at": getattr(sla, f"{kind}_breached_at"),
+                       "updated_at": timezone.now()})
+                if won:
+                    _note_commit(sla)
+                    record_breach(sla, kind, now)
+                    claimed.append(kind)
+        newly = claimed
     if update:
         sla.save(update_fields=update + ["updated_at"])
-    for kind in newly:
-        record_breach(sla, kind, now)
+        _note_commit(sla)
     return status, newly
 
 
 def quick_state(sla, now=None):
-    """Cheap state for list pages, from stored fields only (wall-clock approximation for 'at risk')."""
+    """Cheap state from stored fields only, with a wall-clock approximation for 'at risk'. Pages use the exact state
+    instead (`list_states`, `running_figures`); there it only tells "met" from "met late" for finished tickets.
+
+    "breached" (shown as overdue on the dashboard) means the same as in `evaluate`/`overview`: a target that is still
+    open has passed. A late first answer no longer counts once it was given, and a finished ticket is "met_late"
+    (owner decision DATA-001, 26 Dec 2026). The breach flags themselves stay for reports and compliance figures."""
     now = now or timezone.now()
-    if sla.response_breached or sla.resolution_breached:
-        return "breached"
     if sla.resolution_met_at is not None:
-        return "met"
+        return "met_late" if sla.response_breached or sla.resolution_breached else "met"
+    if sla.resolution_breached or (sla.response_breached and sla.responded_at is None):
+        return "breached"
     if sla.is_paused:
         return "paused"
     dues = [d for d in (sla.response_due_at if sla.responded_at is None else None, sla.resolution_due_at) if d]
@@ -270,23 +300,64 @@ def quick_state(sla, now=None):
     return "at_risk" if span > 0 and used / span * 100 >= AT_RISK_PERCENT else "running"
 
 
+# ------------------------------------------------------------------ reading many SLAs
+def with_pauses(qs):
+    """The rows of `qs` as a list, each with `pause_list` (its pauses in time order), in two queries in total.
+
+    The pauses are selected with a sub-query on `qs` instead of `prefetch_related("pauses")`: a prefetch sends every
+    id as one IN (...) list, and SQLite refuses more than 32,766 parameters - above about 32,700 running SLAs the
+    dashboards and the SLA overview failed and `run_check` stopped (audit QUERY-005, Dec 2026). The number of queries
+    and parameters stays the same whatever the number of rows."""
+    rows = list(qs)
+    grouped = defaultdict(list)
+    pauses = TicketSLAPause.objects.filter(sla__in=qs.order_by().values("pk")).order_by("sla_id", "started_at", "id")
+    for pause in pauses.iterator(chunk_size=2000):
+        grouped[pause.sla_id].append(pause)
+    for row in rows:
+        row.pause_list = grouped.get(row.pk, [])
+    return rows
+
+
 # ------------------------------------------------------------------ escalation
-def _recipients(rule, ticket):
+def _recipients(rule, ticket, cache=None):
+    """Users to tell about an escalation: those the rule names who can see the ticket.
+
+    `cache` (a dict kept for one `run_check`) reuses the manager list, each vendor's users and every user object, so
+    each person's permissions are read once per run instead of once per escalation (audit PERF-005, Dec 2026)."""
+    cache = {} if cache is None else cache
+
+    def same_user(user):  # one object per person per run: Django caches permissions on the object
+        return cache.setdefault(("user", user.pk), user)
+
+    def loaded(key, load):
+        if key not in cache:
+            cache[key] = [same_user(u) for u in load()]
+        return cache[key]
+
     users = []
     if rule.notify_assignee and ticket.assignee_id:
-        users.append(ticket.assignee)
+        users.append(same_user(ticket.assignee))
     if rule.notify_managers:
-        users.extend(users_with_permission("tickets", "assign_ticket"))
+        users.extend(loaded("managers", lambda: users_with_permission("tickets", "assign_ticket")))
     if rule.notify_vendor and ticket.vendor_id:
-        users.extend(User.objects.filter(vendor_id=ticket.vendor_id, is_active=True))
-    if rule.notify_user_id and rule.notify_user.is_active:
-        users.append(rule.notify_user)
-    return [u for u in users if ticket_services.visible_tickets(u).filter(pk=ticket.pk).exists()]
+        users.extend(loaded(("vendor", ticket.vendor_id),
+                            lambda: User.objects.filter(vendor_id=ticket.vendor_id, is_active=True)))
+    if rule.notify_user_id:
+        person = cache.get(("user", rule.notify_user_id)) or same_user(rule.notify_user)
+        if person.is_active:
+            users.append(person)
+    return [u for u in users if ticket_services.can_see_ticket(u, ticket)]
 
 
 def process_escalations(sla, status, now):
-    """Fire every escalation rule whose threshold has been reached (once per ticket and rule)."""
-    fired = set(sla.escalations.values_list("rule_id", flat=True))
+    """Fire every escalation rule whose threshold has been reached (once per ticket and rule).
+
+    `run_check` sets `sla.fired_rule_ids` (rules already fired, read for a whole chunk in one query) and
+    `sla.recipient_cache` (see `_recipients`); without them the function reads what it needs itself."""
+    fired = getattr(sla, "fired_rule_ids", None)
+    if fired is None:
+        fired = set(sla.escalations.values_list("rule_id", flat=True))
+    cache = getattr(sla, "recipient_cache", None)
     count = 0
     ticket = sla.ticket
     for metric in status.metrics:
@@ -297,18 +368,65 @@ def process_escalations(sla, status, now):
                 continue
             breach = rule.at_percent >= 100
             label = METRIC_LABELS[metric.kind]
-            created = notify(
-                recipients=_recipients(rule, ticket), event_type=EventType.SLA_BREACH if breach else EventType.SLA_WARNING,
-                title=f"{ticket.number}: {label.lower()} SLA {'breached' if breach else 'at risk'}",
-                message=(f"{label} SLA of “{ticket.title}” has used {int(metric.percent)}% of its "
-                         f"{human_minutes(metric.target_minutes)} target (escalation level {rule.level})."),
-                link=reverse("tickets:ticket_detail", args=[ticket.pk]), target=ticket)
-            EscalationEvent.objects.create(sla=sla, rule=rule, fired_at=now, percent_used=int(metric.percent), notified=len(created))
-            ticket_services.record_history(ticket, None, "sla", "", f"Escalation level {rule.level}: {label.lower()} at {int(metric.percent)}%")
-            log_action(actor=None, action=AuditAction.SLA_EVENT, obj=ticket,
-                       changes={"escalation": [None, f"level {rule.level}, {label.lower()} at {int(metric.percent)}%"]})
+            # One transaction per escalation: when another SLA check fires the same rule for the same ticket at the same
+            # moment, the unique (sla, rule) row refuses the second one and its notifications are rolled back with it
+            # - people are told once (Phase 4, Dec 2026; before, both checks notified and one logged an error).
+            try:
+                with transaction.atomic():
+                    _note_commit(sla)
+                    created = notify(
+                        recipients=_recipients(rule, ticket, cache),
+                        event_type=EventType.SLA_BREACH if breach else EventType.SLA_WARNING,
+                        title=f"{ticket.number}: {label.lower()} SLA {'breached' if breach else 'at risk'}",
+                        message=(f"{label} SLA of “{ticket.title}” has used {int(metric.percent)}% of its "
+                                 f"{human_minutes(metric.target_minutes)} target (escalation level {rule.level})."),
+                        link=reverse("tickets:ticket_detail", args=[ticket.pk]), target=ticket)
+                    EscalationEvent.objects.create(sla=sla, rule=rule, fired_at=now, percent_used=int(metric.percent),
+                                                   notified=len(created))
+                    ticket_services.record_history(ticket, None, "sla", "",
+                                                   f"Escalation level {rule.level}: {label.lower()} at {int(metric.percent)}%")
+                    log_action(actor=None, action=AuditAction.SLA_EVENT, obj=ticket,
+                               changes={"escalation": [None, f"level {rule.level}, {label.lower()} at {int(metric.percent)}%"]})
+            except IntegrityError:
+                if not EscalationEvent.objects.filter(sla=sla, rule=rule).exists():
+                    raise
+                fired.add(rule.pk)  # fired by the other check
+                continue
+            fired.add(rule.pk)
             count += 1
     return count
+
+
+# Unresolved SLAs read per step of `run_check` (by id range: a fixed number of query parameters, QUERY-005), so memory
+# stays bounded whatever the number of open tickets (audit PERF-005, Dec 2026). Small, because a ticket solved after its
+# block was read is still alerted: 2000 -> 200 keeps that time short (audit PERF-011, Dec 2026).
+RUN_CHECK_CHUNK = 200
+# SQLite lets one connection write at a time, and a waiting one only looks again every 1 to 100 ms. The check saves so
+# often (30,000 short saves for 7,905 tickets to catch up) that other people hardly got a turn and waited up to 9 s;
+# this pause after each ticket that saved something lets them in (audit PERF-011). PostgreSQL needs none.
+SQLITE_GAP_SECONDS = 0.005
+
+
+def _unresolved_in_chunks(qs, size=None):
+    """Yield (rows, fired) per id range of `qs`: rows with `pause_list`, fired = {sla id: set of fired rule ids}."""
+    size = size or RUN_CHECK_CHUNK
+    last = 0
+    while True:
+        rest = qs.filter(pk__gt=last).order_by("pk")
+        boundary = list(rest.values_list("pk", flat=True)[size - 1:size])
+        upper = boundary[0] if boundary else None
+        chunk = rest.filter(pk__lte=upper) if upper is not None else rest
+        rows = with_pauses(chunk)
+        if not rows:
+            return
+        fired = defaultdict(set)
+        for sla_id, rule_id in EscalationEvent.objects.filter(sla__in=chunk.order_by().values("pk")).values_list(
+                "sla_id", "rule_id"):
+            fired[sla_id].add(rule_id)
+        yield rows, fired
+        if upper is None:
+            return
+        last = upper
 
 
 def run_check(now=None):
@@ -316,19 +434,27 @@ def run_check(now=None):
     now = now or timezone.now()
     clear_figures_cache()
     cache = {}
+    recipient_cache = {}  # one per run: managers, vendor users, user objects with their permissions (PERF-005)
     summary = Counter(checked=0, new_breaches=0, escalations=0, errors=0)
     qs = (TicketSLA.objects.filter(resolution_met_at__isnull=True)
           .select_related("ticket__assignee__vendor", "ticket__vendor", "ticket__requester", "policy__calendar")
-          .prefetch_related("pauses", "policy__rules"))
-    for sla in qs:
-        try:
-            status, newly = refresh(sla, now, cache)
-            summary["new_breaches"] += len(newly)
-            summary["escalations"] += process_escalations(sla, status, now)
-            summary["checked"] += 1
-        except Exception:  # noqa: BLE001 - one bad ticket must not stop the whole check
-            logger.exception("SLA check failed for ticket SLA %s", sla.pk)
-            summary["errors"] += 1
+          .prefetch_related("policy__rules"))  # few policies; pauses via with_pauses (QUERY-005)
+    gap = SQLITE_GAP_SECONDS if connection.vendor == "sqlite" and not connection.in_atomic_block else 0
+    for rows, fired in _unresolved_in_chunks(qs):
+        for sla in rows:
+            sla.fired_rule_ids = fired[sla.pk]
+            sla.recipient_cache = recipient_cache
+            sla.committed = False  # see _note_commit
+            try:
+                status, newly = refresh(sla, now, cache)
+                summary["new_breaches"] += len(newly)
+                summary["escalations"] += process_escalations(sla, status, now)
+                summary["checked"] += 1
+            except Exception:  # noqa: BLE001 - one bad ticket must not stop the whole check
+                logger.exception("SLA check failed for ticket SLA %s", sla.pk)
+                summary["errors"] += 1
+            if gap and sla.committed:  # also when a later step of this ticket failed
+                time.sleep(gap)  # every transaction of this ticket has ended here, so nobody waits for the pause
     return dict(summary)
 
 
@@ -340,6 +466,8 @@ def active_slas(user):
             .prefetch_related("pauses"))
 
 
+EVALUATE_FIELDS = ("id", "ticket", "policy", "start_at", "response_minutes", "resolution_minutes", "responded_at",
+                   "resolution_met_at", "response_breached", "resolution_breached", "is_paused", "pause_reason")
 QUICK_STATE_FIELDS = ("id", "ticket_id", "response_breached", "resolution_breached", "resolution_met_at", "is_paused",
                       "responded_at", "response_due_at", "resolution_due_at", "start_at")
 
@@ -351,6 +479,42 @@ def quick_state_counts(slas, now=None):
     return Counter(quick_state(SimpleNamespace(**row), now) for row in rows.iterator(chunk_size=2000))
 
 
+def list_states(ticket_ids, now=None):
+    """{ticket id: (SLA record, state)} for the tickets of one list page, in working time like the ticket page, the
+    dashboard and the SLA overview (owner decision, 26 Dec 2026; before, "at risk" was a clock-time estimate and counted
+    nights and weekends). Finished tickets need no clock: met or met late."""
+    now, cache = now or timezone.now(), {}
+    states = {}
+    for sla in with_pauses(TicketSLA.objects.filter(ticket__in=ticket_ids).select_related("policy__calendar").order_by("pk")):
+        states[sla.ticket_id] = (sla, quick_state(sla, now) if sla.resolution_met_at is not None
+                                 else evaluate(sla, now, cache, with_due=False).worst_open_state)
+    return states
+
+
+def _evaluated(slas, now, cache):
+    """Yield (sla, exact status without due dates) for every SLA of the queryset, in id order.
+
+    Only the columns the clock needs, and the few policies (with their calendars) attached from one small query instead
+    of joined into every row (audit D1, Dec 2026: 590 -> about 250 ms for 10,000 running SLAs)."""
+    rows = with_pauses(slas.select_related(None).prefetch_related(None).order_by("pk").only(*EVALUATE_FIELDS))
+    policies = SLAPolicy.objects.select_related("calendar").in_bulk({sla.policy_id for sla in rows})
+    for sla in rows:
+        sla.policy = policies[sla.policy_id]
+        yield sla, evaluate(sla, now, cache, with_due=False)
+
+
+def exact_states(slas, now=None):
+    """{ticket id: state of its most urgent open target}, in working time as on the SLA overview."""
+    return {sla.ticket_id: status.worst_open_state for sla, status in _evaluated(slas, now or timezone.now(), {})}
+
+
+def running_figures(user, now=None):
+    """The figures about running SLAs for the dashboard and the SLA overview: one calculation in working time and one
+    cached copy, so "overdue" and "at risk" are the same on both pages (owner decisions DATA-001 and of 26 Dec 2026;
+    before, the dashboard counted "at risk" in clock time)."""
+    return cached_figures("overview", user, lambda: {**overview(user, now=now), "computed_at": now or timezone.now()})
+
+
 def overview(user, now=None, limit=50):
     """Exact state of every running SLA: counts, and the breached / at-risk ones most urgent first (at most `limit`).
 
@@ -359,11 +523,7 @@ def overview(user, now=None, limit=50):
     Rows are read in id order, so equally urgent rows keep a stable order."""
     now = now or timezone.now()
     cache, counts, attention = {}, Counter(), []
-    slas = (active_slas(user).select_related(None).select_related("policy__calendar").prefetch_related(None)
-            .prefetch_related(Prefetch("pauses", queryset=TicketSLAPause.objects.order_by("started_at", "id"),
-                                       to_attr="pause_list")).order_by("pk"))
-    for sla in slas:
-        status = evaluate(sla, now, cache)
+    for sla, status in _evaluated(active_slas(user), now, cache):  # due dates only for the rows shown (audit D1)
         state = status.worst_open_state
         counts[state] += 1
         if state in ("breached", "at_risk"):
@@ -373,7 +533,11 @@ def overview(user, now=None, limit=50):
     if shown:
         full = (TicketSLA.objects.select_related("ticket__requester", "ticket__assignee__vendor", "ticket__vendor",
                                                  "policy__calendar").in_bulk([sla.pk for sla, _, _ in shown]))
-        shown = [(full.get(sla.pk, sla), status, state) for sla, status, state in shown]
+        pause_lists = {sla.pk: sla.pause_list for sla, _, _ in shown}
+        shown = [(full[sla.pk], None, state) if sla.pk in full else (sla, status, state) for sla, status, state in shown]
+        for sla in (row[0] for row in shown):
+            sla.pause_list = pause_lists[sla.pk]
+        shown = [(sla, status or evaluate(sla, now, cache), state) for sla, status, state in shown]
     return {"counts": dict(counts), "total": sum(counts.values()), "attention": shown, "attention_total": len(attention)}
 
 

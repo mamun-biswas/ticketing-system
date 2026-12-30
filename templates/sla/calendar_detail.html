@@ -48,7 +48,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-calendar-x" message="No holidays recorded." hint="Add public holidays so SLA clocks do not count them." %}
+      {% include "components/empty_state.html" with icon="icon-calendar-x" message="No holidays recorded." hint="Add public holidays so SLA clocks do not count them." compact=True %}
       {% endif %}
     </section>
   </div>

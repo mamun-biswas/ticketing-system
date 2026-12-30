@@ -25,3 +25,22 @@ def is_numeric_kind(kind):
 @register.filter
 def zip_columns(row, columns):
     return list(zip(row, columns))
+
+
+@register.filter
+def by_label(row, columns):
+    """The row as {column label: value} for a hand-made layout: "Resolution time" -> `resolution_time`."""
+    return {c.label.lower().replace(" ", "_"): value for value, c in zip(row, columns)}
+
+
+@register.filter
+def has_column(columns, label):
+    return any(c.label == label for c in columns)
+
+
+@register.filter
+def status_value(label):
+    """Ticket status value for its label ("In progress" -> "in_progress"), for the status badge."""
+    from apps.tickets.models import Ticket
+
+    return next((s.value for s in Ticket.Status if s.label == label), "")

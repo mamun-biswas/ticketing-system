@@ -1,4 +1,5 @@
 {% extends "layout/base.html" %}
+{% load shell_tags %}
 {% block title %}{{ title }}{% endblock %}
 {% block breadcrumbs %}
 <ol class="tv-crumbs">
@@ -109,11 +110,19 @@
           <div class="tv-dropzone{% if form.file.errors %} is-invalid{% endif %}" data-dropzone>
             {{ form.file }}
             <span class="tv-dropzone-icon" aria-hidden="true"><i class="icon-upload"></i></span>
-            <span class="tv-dropzone-text"><strong data-dropzone-label>Choose a file</strong> <span class="tv-dropzone-or">or drag it here</span>
-              <span class="tv-dropzone-hint">{{ form.file.help_text }}</span></span>
+            <span class="tv-dropzone-text"><strong>Choose a file</strong> <span class="tv-dropzone-or"><span class="tv-hint-fine">drag it here, or paste a screenshot (Ctrl+V)</span><span class="tv-hint-touch">a photo or document</span></span>
+              <span class="tv-dropzone-hint">PDF, Word, Excel, PowerPoint, PNG/JPG, TXT or CSV - one file, up to {{ form.max_mb }} MB</span></span>
           </div>
+          {% include "tickets/_attach_list.html" %}
           {% if form.file.errors %}<div class="tv-field-error" id="{{ form.file.auto_id }}_error">{% for e in form.file.errors %}<span><i class="icon-circle-alert" aria-hidden="true"></i> {{ e }}</span>{% endfor %}</div>{% endif %}
         </div>
+      </fieldset>
+      {% elif object %}
+      <fieldset class="tv-form-section">
+        <legend class="tv-form-section-title">File</legend>
+        <p class="tv-form-section-hint">The file of a document cannot be replaced; upload a new document and archive this one instead.</p>
+        <div class="tv-files">{% url 'vendors:document_preview' object.pk as preview_url %}{% url 'vendors:document_download' object.pk as download_url %}
+          {% include "components/attachment_item.html" with a=object preview_url=preview_url download_url=download_url %}</div>
       </fieldset>
       {% endif %}
 
@@ -124,6 +133,7 @@
       {% endif %}
 
       <div class="tv-form-actions">
+        {% include "components/required_note.html" %}
         <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
         <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span>
           {% if object %}Save changes{% elif record_label == "document" %}Upload document{% else %}Add {{ record_label }}{% endif %}</button>
@@ -137,7 +147,8 @@
       <div class="tv-card-header"><h2 class="h3 m-0"><i class="icon-shield-check" aria-hidden="true"></i> How documents are protected</h2></div>
       <ul class="tv-tips-list">
         <li><i class="icon-lock" aria-hidden="true"></i><span><b>Confidential</b> documents are visible only to people allowed to see them.</span></li>
-        <li><i class="icon-download" aria-hidden="true"></i><span><b>Every download</b> is recorded in the audit log.</span></li>
+        <li><i class="icon-eye" aria-hidden="true"></i><span><b>View in the page</b>: open any document from the vendor page without downloading it.</span></li>
+        <li><i class="icon-download" aria-hidden="true"></i><span><b>Every download</b> and every view in the page is recorded in the audit log.</span></li>
         <li><i class="icon-archive" aria-hidden="true"></i><span><b>Archive</b> instead of deleting; archived files stay on record.</span></li>
       </ul>
       {% elif record_label == "contract" %}
@@ -159,3 +170,4 @@
   </aside>
 </div>
 {% endblock %}
+{% block extra_js %}{% if record_label == "document" %}{% if object %}{% include "components/attachment_preview_modal.html" %}{% endif %}<script src="{% asset 'js/attachments.js' %}"></script>{% endif %}{% endblock %}

@@ -9,7 +9,7 @@ from apps.tickets.forms import clean_category_filters, setup_category_filters, s
 from apps.tickets.models import Category, Ticket
 from apps.vendors.models import Vendor
 
-from .services import MAX_RANGE_DAYS, default_range
+from .services import MAX_RANGE_DAYS, STATUS_FILTER_CHOICES, default_range
 
 
 def _date():
@@ -23,6 +23,7 @@ class ReportFilterForm(BootstrapFormMixin, forms.Form):
     date_to = forms.DateField(label="To", required=False, widget=_date())
     mode = forms.ChoiceField(label="View", required=False, choices=[("monthly", "Months of a year"), ("yearly", "Years")])
     year = forms.TypedChoiceField(label="Year", required=False, coerce=int, empty_value=None)
+    status = forms.ChoiceField(required=False, choices=[("", "All statuses"), *STATUS_FILTER_CHOICES])
     department = forms.ModelChoiceField(label="Requester department", required=False, queryset=Department.objects.none(),
                                         empty_label="All departments")
     category = forms.ModelChoiceField(required=False, queryset=Category.objects.none(), empty_label="All categories")

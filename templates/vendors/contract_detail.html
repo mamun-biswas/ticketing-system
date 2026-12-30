@@ -1,5 +1,5 @@
 {% extends "layout/base.html" %}
-{% load vendor_tags %}
+{% load shell_tags vendor_tags %}
 {% block title %}{{ contract.contract_no }}{% endblock %}
 {% block breadcrumbs %}
 <ol class="tv-crumbs">
@@ -52,20 +52,20 @@
         {% if perms.vendors.add_vendordocument %}<a class="btn btn-sm btn-outline-primary" href="{% url 'vendors:document_create' contract.vendor_id %}"><i class="icon-upload" aria-hidden="true"></i> Upload</a>{% endif %}
       </div>
       {% if documents %}
-      <ul class="tv-linklist">
+      <ul class="tv-linklist tv-linklist-wrap">
         {% for d in documents %}
         <li>
           <span class="tv-file-icon" aria-hidden="true"><i class="{{ d.doc_type|doc_icon }}"></i></span>
           <div class="min-w-0">
-            <div class="d-flex flex-wrap gap-2 align-items-center"><span class="fw-medium">{{ d.title }}</span>{% if d.is_confidential %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Confidential</span>{% endif %}</div>
+            <div class="d-flex flex-wrap gap-2 align-items-center">{% include "vendors/_document_title.html" %}{% if d.is_confidential %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Confidential</span>{% endif %}</div>
             <div class="tv-cell-sub">{{ d.original_name }}, {{ d.size|filesizeformat }}</div>
           </div>
-          <a class="btn btn-sm btn-ghost" href="{% url 'vendors:document_download' d.pk %}" aria-label="Download {{ d.title }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+          {% include "vendors/_document_open.html" %}
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents linked to this contract." hint="When uploading a document on the vendor page, choose this contract to link it." %}
+      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents linked to this contract." hint="When uploading a document on the vendor page, choose this contract to link it." compact=True %}
       {% endif %}
     </section>
     {% endif %}
@@ -85,3 +85,4 @@
   </aside>
 </div>
 {% endblock %}
+{% block extra_js %}{% if documents %}{% include "components/attachment_preview_modal.html" %}<script src="{% asset 'js/attachments.js' %}"></script>{% endif %}{% endblock %}

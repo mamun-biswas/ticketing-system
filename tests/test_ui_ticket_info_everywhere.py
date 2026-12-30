@@ -61,7 +61,7 @@ class Base(TestCase):
 
 class RowMetaTests(Base):
     def row_meta(self, html):
-        return re.findall(r'<div class="tv-row-meta d-lg-none">(.*?)</div>', html, re.S)
+        return re.findall(r'<div class="tv-row-meta d-(?:lg|md)-none">(.*?)</div>', html, re.S)
 
     def test_assignee_shown_under_the_title(self):
         html = self.page(self.manager, reverse("tickets:ticket_list"))
@@ -70,18 +70,23 @@ class RowMetaTests(Base):
         meta = self.row_meta(self.page(self.manager, reverse("tickets:ticket_list")))[0]
         self.assertIn('<span class="visually-hidden">Assignee: </span>Sami Example', meta)
 
+    def list_state(self, state):
+        """The list shows the exact state (`list_states`) since phase G5, Dec 2026; before `quick_state`."""
+        record = TicketSLA.objects.get(ticket=self.ticket)
+        return mock.patch.object(sla_services, "list_states", return_value={self.ticket.pk: (record, state)})
+
     def test_sla_badge_only_when_it_needs_attention(self):
         self.assertTrue(TicketSLA.objects.filter(ticket=self.ticket).exists())
         for state, label, shown in (("running", "On track", False), ("met", "Met", False), ("at_risk", "At risk", True),
                                     ("breached", "Breached", True), ("paused", "Paused", True)):
-            with mock.patch.object(sla_services, "quick_state", return_value=state):
+            with self.list_state(state):
                 meta = self.row_meta(self.page(self.manager, reverse("tickets:ticket_list")))[0]
             self.assertEqual(label in meta, shown, state)
             if shown:
                 self.assertIn('<span class="d-md-none"><span class="visually-hidden">Service level: </span>', meta)
 
     def test_no_sla_for_people_without_sla_access(self):
-        with mock.patch.object(sla_services, "quick_state", return_value="breached"):
+        with self.list_state("breached"):
             html = self.page(self.requester, reverse("tickets:ticket_list"))
         meta = self.row_meta(html)[0]
         self.assertNotIn("Breached", meta)

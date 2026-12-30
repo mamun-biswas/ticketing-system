@@ -1,4 +1,5 @@
 from django.contrib.auth import views as auth_views
+from django.db import transaction
 from django.urls import path
 
 from . import views
@@ -7,8 +8,12 @@ from .forms import LockoutAuthenticationForm
 app_name = "accounts"
 
 urlpatterns = [
-    path("login/", auth_views.LoginView.as_view(template_name="accounts/login.html", redirect_authenticated_user=True,
-                                                      authentication_form=LockoutAuthenticationForm), name="login"),
+    # No request transaction: checking a password takes about 0.1 s of pure computing, and on SQLite the transaction
+    # would hold the database's only write lock meanwhile - a few people signing in at once made everybody else's saves
+    # wait for seconds (audit DB-009, Dec 2026). Each write of a sign-in is complete by itself.
+    path("login/", transaction.non_atomic_requests(auth_views.LoginView.as_view(
+        template_name="accounts/login.html", redirect_authenticated_user=True,
+        authentication_form=LockoutAuthenticationForm)), name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),  # POST only (Django 5)
     path("profile/", views.profile, name="profile"),
     path("password/change/", views.PasswordChangeView.as_view(), name="password_change"),

@@ -30,7 +30,17 @@ class StyledSetPasswordForm(BootstrapFormMixin, SetPasswordForm):
 
 
 class StyledPasswordChangeForm(BootstrapFormMixin, PasswordChangeForm):
-    pass
+    """Own password change; ends a mandatory change (audit SEC-015), which needs a password that is really new."""
+
+    def clean_new_password1(self):
+        password = self.cleaned_data.get("new_password1")
+        if password and self.user.must_change_password and self.user.check_password(password):
+            raise ValidationError("Choose a password that is different from the current one.", code="password_unchanged")
+        return password
+
+    def save(self, commit=True):
+        self.user.must_change_password = False  # saved together with the new password
+        return super().save(commit=commit)
 
 
 class _UserBaseForm(BootstrapFormMixin, forms.ModelForm):
@@ -65,8 +75,13 @@ class _UserBaseForm(BootstrapFormMixin, forms.ModelForm):
         self.can_assign_roles = actor.has_perm("accounts.assign_user_roles")
         if not self.can_assign_roles:
             del self.fields["roles"]
-        elif self.instance.pk:
-            self.fields["roles"].initial = list(self.instance.groups.values_list("pk", flat=True))
+        else:
+            # only roles within the actor's own permissions can be given or taken away (audit SEC-008)
+            self.assignable_role_ids = set(services.assignable_roles(actor).values_list("pk", flat=True))
+            self.fields["roles"].queryset = Group.objects.filter(pk__in=self.assignable_role_ids).order_by("name")
+            if self.instance.pk:
+                self.fields["roles"].initial = [pk for pk in self.instance.groups.values_list("pk", flat=True)
+                                                if pk in self.assignable_role_ids]
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip()
@@ -98,7 +113,8 @@ class _UserBaseForm(BootstrapFormMixin, forms.ModelForm):
         if "roles" in self.fields:
             if "roles" in self.errors:
                 return cd
-            roles = list(cd.get("roles", []))
+            roles = list(cd.get("roles", [])) + ([g for g in self.instance.groups.all()
+                                                   if g.pk not in self.assignable_role_ids] if self.instance.pk else [])
             where = "roles"
         else:  # actor cannot change roles: judge by the roles the user already has
             roles = list(self.instance.groups.all()) if self.instance.pk else []
@@ -126,7 +142,9 @@ class _UserBaseForm(BootstrapFormMixin, forms.ModelForm):
 
     def _save_roles(self, user):
         if self.can_assign_roles:
-            user.groups.set(self.cleaned_data.get("roles", []))
+            # roles the actor may not change stay exactly as they are
+            kept = [g for g in user.groups.all() if g.pk not in self.assignable_role_ids] if user.pk else []
+            user.groups.set(list(self.cleaned_data.get("roles", [])) + kept)
 
 
 class UserCreateForm(_UserBaseForm):
@@ -167,6 +185,7 @@ class UserCreateForm(_UserBaseForm):
     def save(self, commit=True):
         user = super().save(commit=False)
         user.set_password(self.cleaned_data["password1"])
+        user.must_change_password = True  # the administrator knows this password (audit SEC-015)
         if commit:
             user.save()
             self._save_roles(user)
@@ -368,7 +387,8 @@ class RoleDeleteForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, actor, role, members, **kwargs):
         super().__init__(*args, **kwargs)
         self.members = members
-        self.fields["replacement"].queryset = services.replacement_roles(role)
+        self.fields["replacement"].queryset = services.replacement_roles(role).filter(
+            pk__in=services.assignable_roles(actor).values("pk"))
         if not members or not actor.has_perm("accounts.assign_user_roles"):
             del self.fields["replacement"]
         if not members:

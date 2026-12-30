@@ -6,13 +6,16 @@ never break the caller (failures are stored on the notification and retried by `
 """
 import logging
 import re
+import smtplib
+import socket
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
-from django.core.mail import send_mail
-from django.db import transaction
+from django.core.mail import get_connection, send_mail
+from django.db import connection, transaction
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -59,10 +62,21 @@ def get_preference(user):
         return NotificationPreference(user=user)
 
 
-def wants_email(user, event_type):
+def preferences_for(users):
+    """Saved preferences of `users` by user id: one query per 900 people instead of one per person (audit PERF-007).
+    People without a saved preference are absent (defaults apply)."""
+    ids = [user.pk for user in users]
+    found = {}
+    for start in range(0, len(ids), 900):  # below the smallest SQLite parameter limit
+        found.update((p.user_id, p) for p in NotificationPreference.objects.filter(user_id__in=ids[start:start + 900]))
+    return found
+
+
+def wants_email(user, event_type, preference=None):
+    """`preference`: the user's preference if already read (e.g. from `preferences_for`), else it is looked up."""
     if not user.email:
         return False
-    pref = get_preference(user)
+    pref = preference if preference is not None else get_preference(user)
     if not pref.email_enabled:
         return False
     field = EVENT_PREFERENCE.get(event_type)
@@ -77,15 +91,26 @@ def safe_link(link):
 def notify(*, recipients, event_type, title, message="", link="", target=None, actor=None):
     """Create one notification per distinct active recipient (never for the actor). Returns the notifications."""
     content_type = ContentType.objects.get_for_model(target, for_concrete_model=False) if target is not None else None
-    created, seen = [], set()
+    people, seen = [], set()
     for user in recipients:
         if user is None or user.pk in seen or not user.is_active or (actor is not None and user.pk == actor.pk):
             continue
         seen.add(user.pk)
-        created.append(Notification.objects.create(
+        people.append(user)
+    saved = preferences_for([user for user in people if user.email])  # one query, not one per person (PERF-007)
+    rows = []
+    for user in people:
+        pref = saved.get(user.pk) or NotificationPreference(user=user)
+        rows.append(Notification(
             recipient=user, event_type=event_type, title=title[:200], message=message[:500], link=safe_link(link),
             content_type=content_type, object_id=str(target.pk) if target is not None else "", actor=actor,
-            email_status=EmailStatus.PENDING if wants_email(user, event_type) else EmailStatus.SKIPPED))
+            email_status=EmailStatus.PENDING if wants_email(user, event_type, pref) else EmailStatus.SKIPPED))
+    if rows and connection.features.can_return_rows_from_bulk_insert:
+        created = Notification.objects.bulk_create(rows)  # one INSERT, ids returned (SQLite 3.35+, PostgreSQL)
+    else:
+        for row in rows:
+            row.save()
+        created = rows
     pending = [n.pk for n in created if n.email_status == EmailStatus.PENDING]
     if pending and getattr(settings, "NOTIFICATION_EMAIL_MODE", "immediate") == "immediate":
         transaction.on_commit(lambda: deliver_now(pending))
@@ -98,16 +123,26 @@ def _subject(notification):
     return settings.NOTIFICATION_SUBJECT_PREFIX + re.sub(r"\s+", " ", notification.title).strip()
 
 
-def send_email(notification):
-    """Send one notification email. Never raises: the outcome is stored on the notification."""
+def send_email(notification, connection=None):
+    """Send one notification email. Never raises: the outcome is stored on the notification.
+
+    `connection`: a mail-server connection shared by a batch (see `_deliver`); it is opened here if it is not open yet
+    and stays open for the next e-mail. Without it a connection is opened and closed for this one e-mail (as before).
+    Subject, text, sender and recipient are unchanged. The exception of a failed attempt is kept on the object as
+    `notification.email_exception` (not stored) so the batch can tell a refused e-mail from an unreachable server."""
     notification.email_attempts += 1
+    notification.email_exception = None
     try:
         body = render_to_string("notifications/email/notification.txt", {
             "name": notification.recipient.display_name, "message": notification.message,
             "link": f"{settings.SITE_URL}{notification.link}" if notification.link else "",
             "settings_url": f"{settings.SITE_URL}/notifications/settings/", "app_name": settings.APP_NAME})
-        send_mail(_subject(notification), body, settings.DEFAULT_FROM_EMAIL, [notification.recipient.email], fail_silently=False)
+        if connection is not None:
+            connection.open()  # no-op while the batch's connection is open (send_mail then leaves it open)
+        send_mail(_subject(notification), body, settings.DEFAULT_FROM_EMAIL, [notification.recipient.email],
+                  fail_silently=False, connection=connection)
     except Exception as exc:  # noqa: BLE001 - delivery problems must never break the application
+        notification.email_exception = exc
         logger.warning("Notification email %s failed: %s", notification.pk, exc)
         notification.email_status = EmailStatus.FAILED
         notification.email_error = f"{type(exc).__name__}: {exc}"[:255]
@@ -130,23 +165,107 @@ def deliver_now(pks):
     return send_emails(pks)
 
 
+# A claim older than this is taken to belong to a sender that stopped (process ended while sending); the email is
+# then sent again by `send_pending`. One email takes at most EMAIL_TIMEOUT (10 s) to hand to the mail server.
+SENDING_STALE_AFTER = timedelta(minutes=15)
+
+
+def _claim(notification, allowed):
+    """Mark the notification as being sent, but only if its status is still one of `allowed` (one UPDATE).
+
+    The background sender (immediate mode) and the `send_pending_notifications` job both pick up waiting emails; the
+    claim makes sure only one of them sends each email, even when both run at the same moment (audit ARCH-005, Dec
+    2026). Returns False when another sender got there first."""
+    now = timezone.now()
+    claimed = Notification.objects.filter(pk=notification.pk, email_status__in=allowed).filter(
+        ~Q(email_status=EmailStatus.SENDING) | Q(updated_at__lt=now - SENDING_STALE_AFTER)
+    ).update(email_status=EmailStatus.SENDING, updated_at=now)
+    if claimed:
+        notification.email_status = EmailStatus.SENDING
+    return bool(claimed)
+
+
+# After this many e-mails in a row fail because the mail server cannot be reached, a run stops; the e-mails it did not
+# try keep their status and the scheduled job retries them later.
+MAX_CONNECTION_FAILURES_IN_A_ROW = 3
+
+
+def is_connection_problem(exc):
+    """True when `exc` says the mail server is unreachable or dropped the connection, False when the server refused
+    this one e-mail (bad address, message rejected) or the e-mail could not be built. smtplib's errors all derive from
+    OSError, so the per-message refusals are excluded first."""
+    if isinstance(exc, (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, smtplib.SMTPAuthenticationError,
+                        smtplib.SMTPNotSupportedError)):
+        return True
+    if isinstance(exc, smtplib.SMTPException):
+        return False  # SMTPRecipientsRefused, SMTPSenderRefused, SMTPDataError, ...: this e-mail only
+    return isinstance(exc, (OSError, socket.timeout, TimeoutError))
+
+
+def _close(connection):
+    try:
+        connection.close()
+    except Exception:  # noqa: BLE001 - closing a broken connection must not stop the run
+        logger.debug("Closing the mail connection failed", exc_info=True)
+
+
+def _deliver(notifications, allowed):
+    """Claim and send each notification, sharing one mail-server connection for up to NOTIFICATION_EMAIL_BATCH_SIZE
+    e-mails (audit/load test 15 Dec 2026: one connection per e-mail before). Returns (tried, sent).
+
+    Safety rules: each e-mail is claimed just before it is sent and its result is saved right after it (as before), so
+    a stopped process loses at most the one claim in progress (retried by the job after SENDING_STALE_AFTER) and nothing
+    is sent twice; a failed e-mail is recorded as failed (retried by the job up to NOTIFICATION_EMAIL_MAX_ATTEMPTS) and
+    the connection is reopened for the next one, so one bad e-mail does not stop the others; when the mail server
+    itself is unreachable for MAX_CONNECTION_FAILURES_IN_A_ROW e-mails in a row the run stops early instead of using up
+    every e-mail's attempts."""
+    batch_size = getattr(settings, "NOTIFICATION_EMAIL_BATCH_SIZE", 100)
+    connection, in_connection, failures_in_row = None, 0, 0
+    tried = sent = 0
+    try:
+        for notification in notifications:
+            if not _claim(notification, allowed):
+                continue  # sent (or being sent) by another sender since it was read
+            if connection is None or in_connection >= batch_size:
+                if connection is not None:
+                    _close(connection)
+                connection, in_connection = get_connection(fail_silently=False), 0
+            tried += 1
+            in_connection += 1
+            if send_email(notification, connection=connection):
+                sent += 1
+                failures_in_row = 0
+                continue
+            _close(connection)  # start the next e-mail on a fresh connection, whatever went wrong
+            connection = None
+            if is_connection_problem(getattr(notification, "email_exception", None)):
+                failures_in_row += 1
+                if failures_in_row >= MAX_CONNECTION_FAILURES_IN_A_ROW:
+                    logger.warning("Mail server unreachable (%s failures in a row); the rest is retried later.",
+                                   failures_in_row)
+                    break
+            else:
+                failures_in_row = 0
+    finally:
+        if connection is not None:
+            _close(connection)
+    return tried, sent
+
+
 def send_emails(pks):
-    sent = 0
-    for notification in Notification.objects.filter(pk__in=pks, email_status__in=[EmailStatus.PENDING, EmailStatus.FAILED]).select_related("recipient"):
-        sent += send_email(notification)
-    return sent
+    waiting = [EmailStatus.PENDING, EmailStatus.FAILED]
+    return _deliver(Notification.objects.filter(pk__in=pks, email_status__in=waiting).select_related("recipient"),
+                    waiting)[1]
 
 
 def send_pending(max_attempts=None):
-    """Retry emails that are pending or failed (used by the management command)."""
+    """Retry emails that are pending or failed, and claims left by a sender that stopped (management command)."""
     max_attempts = max_attempts or settings.NOTIFICATION_EMAIL_MAX_ATTEMPTS
-    qs = Notification.objects.filter(email_status__in=[EmailStatus.PENDING, EmailStatus.FAILED],
-                                     email_attempts__lt=max_attempts).select_related("recipient")
-    total = sent = 0
-    for notification in qs:
-        total += 1
-        sent += send_email(notification)
-    return total, sent
+    waiting = [EmailStatus.PENDING, EmailStatus.FAILED, EmailStatus.SENDING]
+    stale = timezone.now() - SENDING_STALE_AFTER
+    qs = (Notification.objects.filter(email_status__in=waiting, email_attempts__lt=max_attempts)
+          .exclude(email_status=EmailStatus.SENDING, updated_at__gte=stale).select_related("recipient"))
+    return _deliver(qs, waiting)
 
 
 # ------------------------------------------------------------------ reading

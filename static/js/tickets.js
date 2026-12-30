@@ -10,7 +10,7 @@
     who.addEventListener("change", function () {
       var opt = who.selectedOptions[0];
       var id = opt && opt.getAttribute("data-vendor");
-      if (id) { vendor.value = id; }
+      if (id) { vendor.value = id; vendor.dispatchEvent(new Event("tv-select-sync")); }  // show it in the select menu
     });
   });
 })();

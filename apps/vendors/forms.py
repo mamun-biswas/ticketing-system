@@ -1,8 +1,10 @@
 from django import forms
+from django.conf import settings
 from django.utils import timezone
 
 from apps.common.forms import BootstrapFormMixin
-from apps.common.uploads import validate_upload
+from apps.common.stored_files import store_file
+from apps.common.uploads import ALLOWED_TYPES, validate_upload
 
 from .models import Vendor, VendorContact, VendorContract, VendorDocument, VendorService
 
@@ -96,7 +98,9 @@ class VendorContractForm(_VendorChildForm):
 
 
 class VendorDocumentForm(_VendorChildForm):
-    file = forms.FileField(required=True, help_text="PDF, Word, Excel, PowerPoint, image (PNG/JPG), TXT or CSV. Max 10 MB.")
+    """One document = one file (limit VENDOR_DOCUMENT_MAX_BYTES). The file can be picked, dropped or pasted as a
+    screenshot (progressive enhancement in static/js/attachments.js, single-file mode); the server validates it."""
+    file = forms.FileField(required=True)
 
     class Meta:
         model = VendorDocument
@@ -114,10 +118,23 @@ class VendorDocumentForm(_VendorChildForm):
             del self.fields["is_confidential"]
         if not creating:
             del self.fields["file"]
+        else:
+            self.fields["file"].help_text = (f"PDF, Word, Excel, PowerPoint, image (PNG/JPG), TXT or CSV. Max {self.max_mb} MB. "
+                                             "You can also paste a screenshot (Ctrl+V).")
+            self.fields["file"].widget.attrs.update({"data-attach": "", "data-max-bytes": self.max_bytes,
+                                                     "data-max-files": 1, "accept": ",".join(sorted(ALLOWED_TYPES))})
+
+    @property
+    def max_bytes(self):
+        return settings.VENDOR_DOCUMENT_MAX_BYTES
+
+    @property
+    def max_mb(self):
+        return self.max_bytes // (1024 * 1024)
 
     def clean_file(self):
         uploaded = self.cleaned_data["file"]
-        self.upload_info = validate_upload(uploaded)
+        self.upload_info = validate_upload(uploaded, max_size=self.max_bytes)
         return uploaded
 
     def save(self, commit=True):
@@ -128,6 +145,8 @@ class VendorDocumentForm(_VendorChildForm):
             doc.size = self.upload_info.size
             doc.uploaded_by = self.user
         if commit:
+            if self.creating:
+                store_file(doc)
             doc.save()
         return doc
 

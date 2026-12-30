@@ -4,13 +4,22 @@ from django.conf import settings
 from apps.common.uploads import ALLOWED_TYPES, validate_upload
 
 
+# Labels Django derives from model field names or uses in its own password forms, in plain words (UI polish phase 4).
+# Only the wording on forms: models, stored data and the audit log keep their names.
+PLAIN_LABELS = {
+    "Is active": "Active", "Is confidential": "Confidential", "Is primary": "Primary contact", "Employee id": "Employee ID",
+    "Contract no": "Contract number", "Old password": "Current password", "New password confirmation": "Confirm new password",
+}
+
+
 class BootstrapFormMixin:
-    """Applies Bootstrap 5 classes to widgets and flags invalid fields (`is-invalid`)."""
+    """Applies Bootstrap 5 classes to widgets and flags invalid fields (`is-invalid`); plain labels and empty choices."""
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("label_suffix", "")  # design system: labels without a trailing colon
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
+            self._plain_words(field)
             widget = field.widget
             if isinstance(widget, forms.CheckboxSelectMultiple):
                 css = "form-check-input"
@@ -22,6 +31,20 @@ class BootstrapFormMixin:
                 css = "form-control"
             widget.attrs["class"] = f'{widget.attrs.get("class", "")} {css}'.strip()
         self._describe()
+
+    @staticmethod
+    def _plain_words(field):
+        """Readable labels; "---------" becomes "— Choose —" (required) or "— None —"."""
+        if field.label is not None:
+            field.label = PLAIN_LABELS.get(str(field.label), field.label)
+        empty = "— Choose —" if field.required else "— None —"
+        if isinstance(field, forms.ModelChoiceField):
+            if field.empty_label == "---------":
+                field.empty_label = empty
+        elif isinstance(field, forms.ChoiceField):
+            choices = list(field.choices)
+            if choices and choices[0][0] in ("", None) and choices[0][1] == "---------":
+                field.choices = [("", empty)] + choices[1:]
 
     def _describe(self):
         """Link help text and errors to their inputs for screen readers (ids match components/form_field.html)."""

@@ -72,6 +72,8 @@ class AuditLog(AppendOnlyModel):
     actor_username = models.CharField(max_length=150, blank=True)  # snapshot survives user deletion
     action = models.CharField(max_length=30, choices=AuditAction.choices)
     source = models.CharField(max_length=10, choices=AuditSource.choices, default=AuditSource.WEB)
+    # Keep its own index (audit DB-006, measured): almost every entry is about a ticket, and filtering by type through
+    # `audit_target_idx` (content_type, object_id) reads rows out of date order - 1.7 s instead of 0.16 s at 1M rows.
     content_type = models.ForeignKey(ContentType, null=True, blank=True, on_delete=models.SET_NULL,
                                      related_name="audit_entries")
     object_id = models.CharField(max_length=64, blank=True)
@@ -105,8 +107,9 @@ class LoginEvent(models.TextChoices):
 class LoginHistory(AppendOnlyModel):
     """Sign-in / sign-out / failed sign-in events. Passwords are never stored."""
 
+    # no separate index: `loginhist_user_idx` (user, created_at) serves it (audit DB-006)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
-                             on_delete=models.SET_NULL, related_name="+")
+                             on_delete=models.SET_NULL, related_name="+", db_index=False)
     username_attempted = models.CharField(max_length=150, blank=True)
     event = models.CharField(max_length=20, choices=LoginEvent.choices)
     ip_address = models.GenericIPAddressField(null=True, blank=True)

@@ -15,7 +15,7 @@
 <body>
   <main class="tv-auth-wrap">
     <div class="tv-card tv-auth-card">
-      <a class="tv-auth-brand" href="/"><img class="tv-seal" src="{% static 'img/titas-logo-128.png' %}" alt="" width="40" height="40"><span>{% brand %}</span></a>
+      <a class="tv-auth-brand" href="/"><img class="tv-seal" src="{% static 'img/titas-logo-128.png' %}" alt="" width="40" height="40"><span>{% brand "APP_NAME" %}</span></a>
       {% block auth_content %}{% endblock %}
     </div>
   </main>

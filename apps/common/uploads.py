@@ -5,6 +5,7 @@ and a sanitised display name. Files are never served from a public URL (see CLAU
 """
 import logging
 import os
+import shlex
 import subprocess
 import tempfile
 import unicodedata
@@ -138,8 +139,15 @@ def scan_upload(uploaded, ext):
             for chunk in uploaded.chunks():
                 fh.write(chunk)
         uploaded.seek(0)
+        # Build an argument list and run the scanner directly (no shell). The command template
+        # is split into tokens; a {path} token is replaced by our temporary file path, and if the
+        # template has no {path} the path is appended as the final argument. Because we never pass
+        # the string to a shell, special characters have no special meaning.
+        argv = [path if "{path}" in tok else tok for tok in shlex.split(command)]
+        if not any("{path}" in tok for tok in shlex.split(command)):
+            argv.append(path)
         try:
-            result = subprocess.run(command.replace("{path}", path), shell=True, capture_output=True,  # noqa: S602
+            result = subprocess.run(argv, capture_output=True,  # noqa: S603
                                     timeout=getattr(settings, "UPLOAD_SCAN_TIMEOUT", 60))
         except subprocess.TimeoutExpired as exc:
             logger.error("Upload scan timed out for %s", uploaded.name)

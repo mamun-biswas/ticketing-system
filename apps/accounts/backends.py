@@ -24,11 +24,20 @@ class HardenedModelBackend(ModelBackend):
         if username:
             locked, _ = lockout_state(username, request)
             if locked:
-                if request is not None:
-                    request._tv_login_blocked = True  # tells the "failed sign-in" receiver not to count it again
-                record_login_event(event=LoginEvent.BLOCKED, request=request, username=str(username))
-                return None
-        return super().authenticate(request, username=username, password=password, **kwargs)
+                return self._refuse(request, username)
+        user = super().authenticate(request, username=username, password=password, **kwargs)
+        # Sign-ins run at the same time (audit DB-009): guesses sent together all pass the check above. Checked again
+        # after the password, so a right guess does not count once the limit was reached meanwhile.
+        if user is not None and lockout_state(username, request)[0]:
+            return self._refuse(request, username)
+        return user
+
+    @staticmethod
+    def _refuse(request, username):
+        if request is not None:
+            request._tv_login_blocked = True  # tells the "failed sign-in" receiver not to count it again
+        record_login_event(event=LoginEvent.BLOCKED, request=request, username=str(username))
+        return None
 
     def user_can_authenticate(self, user):
         return super().user_can_authenticate(user) and vendor_allows_access(user)

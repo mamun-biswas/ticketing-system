@@ -34,27 +34,30 @@ def percent_cap(value):
 
 @register.simple_tag(takes_context=True)
 def sla_status_map(context, tickets):
-    """{ticket_id: state} for the tickets of a list page (one query); empty if the user may not see SLA data."""
+    """{ticket_id: state} for the tickets of a list page; empty if the user may not see SLA data."""
     user = context["request"].user
     if not user.has_perm("sla.view_ticketsla"):
         return {}
-    now = timezone.now()
-    return {sla.ticket_id: services.quick_state(sla, now) for sla in TicketSLA.objects.filter(ticket__in=[t.pk for t in tickets])}
+    return {ticket_id: state for ticket_id, (_, state) in services.list_states([t.pk for t in tickets]).items()}
 
 
 @register.simple_tag(takes_context=True)
-def sla_info_map(context, tickets):
-    """{ticket_id: {"state", "due", "paused"}} for list pages (one query); empty without `sla.view_ticketsla`."""
+def sla_info_map(context, tickets, state=True):
+    """{ticket_id: {"state", "due", "paused"}} for list pages, the state in working time (three queries for
+    any number of rows; one with state=False, for a page that shows only the due date); empty without
+    `sla.view_ticketsla`."""
     user = context["request"].user
     if not user.has_perm("sla.view_ticketsla"):
         return {}
-    now = timezone.now()
+    ids = [t.pk for t in tickets]
+    rows = (services.list_states(ids).values() if state
+            else [(sla, "") for sla in TicketSLA.objects.filter(ticket__in=ids)])
     out = {}
-    for sla in TicketSLA.objects.filter(ticket__in=[t.pk for t in tickets]):
+    for sla, sla_state in rows:
         due = sla.resolution_due_at
         if sla.responded_at is None and sla.response_due_at and (due is None or sla.response_due_at < due):
             due = sla.response_due_at
-        out[sla.ticket_id] = {"state": services.quick_state(sla, now), "due": None if sla.resolution_met_at else due,
+        out[sla.ticket_id] = {"state": sla_state, "due": None if sla.resolution_met_at else due,
                               "paused": sla.is_paused}
     return out
 

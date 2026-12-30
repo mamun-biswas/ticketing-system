@@ -36,7 +36,7 @@
     <div class="tv-callout tv-callout-warn mb-4" role="status"><i class="icon-message-square-warning" aria-hidden="true"></i><span><b>Sent back for changes:</b> {{ article.review_note }}</span></div>
     {% endif %}
 
-    <article class="tv-card mb-4" aria-label="Article">
+    <article class="tv-card{% if related %} mb-4{% endif %}" aria-label="Article">
       <div class="tv-card-body tv-article-body">
         <div class="kb-body">{{ article.body|kb_body }}</div>
         {% if attachments %}
@@ -92,7 +92,7 @@
         {% if source_ticket %}<dt>Created from ticket</dt><dd><a href="{% url 'tickets:ticket_detail' source_ticket.pk %}">{{ source_ticket.number }}</a></dd>{% endif %}
         {% if source_incident %}<dt>Created from incident</dt><dd><a href="{% url 'incidents:incident_detail' source_incident.pk %}">{{ source_incident.number }}</a></dd>{% endif %}
       </dl>
-      {% if can_history %}<div class="tv-card-foot"><a href="{% url 'kb:article_history' article.pk %}"><i class="icon-history" aria-hidden="true"></i> History ({{ revision_count }} version{{ revision_count|pluralize }})</a></div>{% endif %}
+      {% if can_history %}<div class="tv-card-foot"><i class="icon-history" aria-hidden="true"></i> <a href="{% url 'kb:article_history' article.pk %}">History ({{ revision_count }} version{{ revision_count|pluralize }})</a></div>{% endif %}
     </section>
 
     {% if status_form %}

@@ -64,6 +64,7 @@ def report_detail(request, key):
     result = report_def.builder(request.user, filters)
 
     if fmt:
+        result.generated_by = request.user.display_name
         content_type, build = EXPORTS[fmt]
         body = build(result)
         log_action(actor=request.user, action=AuditAction.EXPORT, object_repr=f"{result.title} ({fmt.upper()})",

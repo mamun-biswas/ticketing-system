@@ -35,6 +35,9 @@ SECTIONS = {
     ("notifications", ""): ("Notifications", "notifications:list"),
     ("operations", ""): ("System status", "operations:status"),
 }
+# what "New" creates, for sections whose templates use the default path ("Ticket categories > New category")
+NEW_LABELS = {("tickets", "category"): "New category", ("kb", "category"): "New category", ("sla", "policy"): "New policy",
+              ("sla", "rule"): "New rule", ("sla", "calendar"): "New calendar", ("accounts", "department"): "New department"}
 PAGE_LABELS = (("_create", "New"), ("_new", "New"), ("_update", "Edit"), ("_edit", "Edit"), ("_detail", "Details"),
                ("_history", "History"), ("_revision", "Version"), ("password_change", "Change password"),
                ("settings", "Settings"), ("detail", "Report"))
@@ -59,6 +62,8 @@ def navigation(request):
     page = ""
     if not is_index:
         page = next((text for suffix, text in PAGE_LABELS if match.url_name.endswith(suffix)), "")
+        if page == "New":
+            page = NEW_LABELS.get((match.namespace, best[0]), page)
     return {"nav_section": {"label": label, "url": url, "is_index": is_index, "page": page}}
 
 

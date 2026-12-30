@@ -15,7 +15,7 @@
     <h1 class="tv-page-title">{{ log.object_repr|default:"Audit entry" }}</h1>
     <div class="tv-ticket-meta">
       <span class="tv-badge tv-badge-{{ log.action|audit_kind }}"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i> {{ log.get_action_display }}</span>
-      {% if log.content_type %}<span class="small text-secondary">{{ log.content_type.app_label }}, {{ log.content_type.model }}</span>{% endif %}
+      {% if log.content_type %}<span class="small text-secondary">{{ log.content_type|record_type }}</span>{% endif %}
     </div>
   </div>
   <div class="tv-page-actions">

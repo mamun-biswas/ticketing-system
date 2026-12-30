@@ -14,6 +14,10 @@ Page views (GET, HEAD, OPTIONS, TRACE) run without a request transaction. They o
 single-statement writes (knowledge-base view counter, marking a notification read when it is opened, audit entries
 for downloads, previews and exports), which commit on their own.
 
+Slow work does not belong in this transaction (audit DB-009, 25 Dec 2026): on SQLite it holds the only write lock, so
+everybody else's saves wait. Views that check passwords, scan uploads or run long jobs are marked
+`@transaction.non_atomic_requests`, do the slow part first and open `transaction.atomic()` for the changes themselves.
+
 Rule for new code: a GET view must not depend on a request transaction. If it needs several writes that belong
 together, wrap them in `transaction.atomic()` (or do them in a POST view). Keep this middleware LAST in MIDDLEWARE: it
 returns the view's response itself, so view middleware listed after it would never run.
@@ -79,4 +83,35 @@ class ContentSecurityPolicyMiddleware:
         if (self.header and content_type in POLICY_CONTENT_TYPES and "Content-Security-Policy" not in response
                 and self.header not in response):
             response[self.header] = CONTENT_SECURITY_POLICY
+        return response
+
+
+class SlowRequestLogMiddleware:
+    """Writes one WARNING line for every request slower than SLOW_REQUEST_MS (Phase 4 monitoring, Dec 2026).
+
+    Logged: method, path (without the query string - search words may contain personal data), status, duration and
+    the user's id. 0 (default) switches it off; the middleware then removes itself from the chain (no cost)."""
+
+    def __init__(self, get_response):
+        from django.conf import settings
+        from django.core.exceptions import MiddlewareNotUsed
+
+        self.get_response = get_response
+        self.limit_ms = getattr(settings, "SLOW_REQUEST_MS", 0)
+        if self.limit_ms <= 0:
+            raise MiddlewareNotUsed()
+
+    def __call__(self, request):
+        import logging
+        import time
+
+        started = time.perf_counter()
+        response = self.get_response(request)
+        elapsed = (time.perf_counter() - started) * 1000
+        if elapsed >= self.limit_ms:
+            user = getattr(request, "user", None)
+            logging.getLogger("apps.requests").warning(
+                "Slow request: %s %s -> %s in %.0f ms (user %s)", request.method, request.path,
+                getattr(response, "status_code", "?"), elapsed,
+                user.pk if user is not None and user.is_authenticated else "-")
         return response

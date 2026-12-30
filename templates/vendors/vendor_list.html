@@ -14,7 +14,7 @@
 </div>
 
 <div class="tv-card" id="vendorResults">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+  <div class="tv-list-head">
     <nav class="tv-segmented" aria-label="Vendor status">
       {% for value, label, count, url, active in status_links %}<a href="{{ url }}" class="{% if active %}active{% endif %}"{% if active %} aria-current="page"{% endif %} data-loading-link="#vendorTable">{{ label }} <span class="tv-count-inline">{{ count }}</span></a>{% endfor %}
     </nav>
@@ -42,8 +42,8 @@
       <thead><tr>
         {% include "components/sort_th.html" with key="name" label="Vendor" url=sort_urls.name sort=sort target="#vendorTable" %}
         {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#vendorTable" %}
-        <th scope="col" class="d-none d-xl-table-cell">Primary contact</th>
-        <th scope="col" class="d-none d-xl-table-cell text-end">Services</th>
+        <th scope="col" class="tv-from-1280">Primary contact</th>
+        <th scope="col" class="tv-from-1280 text-end">Services</th>
         <th scope="col" class="d-none d-md-table-cell text-end">Active contracts</th>
         <th scope="col" class="d-none d-md-table-cell">Next expiry</th>
         <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -60,8 +60,8 @@
           </div>
         </td>
         <td>{% include "vendors/_status_badge.html" with status=v.status label=v.get_status_display %}</td>
-        <td class="d-none d-xl-table-cell">{% for c in v.primary_contacts %}<div class="small">{{ c.name }}</div><div class="tv-cell-sub">{{ c.phone|default:c.email }}</div>{% empty %}<span class="text-secondary">—</span>{% endfor %}</td>
-        <td class="d-none d-xl-table-cell text-end tv-num">{{ v.service_count }}</td>
+        <td class="tv-from-1280">{% for c in v.primary_contacts %}<div class="small">{{ c.name }}</div><div class="tv-cell-sub">{{ c.phone|default:c.email }}</div>{% empty %}<span class="text-secondary">—</span>{% endfor %}</td>
+        <td class="tv-from-1280 text-end tv-num">{{ v.service_count }}</td>
         <td class="d-none d-md-table-cell text-end tv-num">{{ v.active_contracts }}</td>
         <td class="d-none d-md-table-cell text-nowrap">{% if v.next_expiry %}<span class="small tv-num">{{ v.next_expiry|date:"d M Y" }}</span>{% if v.next_expiry <= warning_date %} <span class="tv-badge tv-badge-warning"><i class="icon-hourglass" aria-hidden="true"></i> Soon</span>{% endif %}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
         <td class="text-end tv-col-actions">

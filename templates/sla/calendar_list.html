@@ -18,14 +18,14 @@
   <div class="table-responsive">
     <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Business calendars</caption>
-      <thead><tr><th scope="col">Calendar</th><th scope="col">Working days</th><th scope="col">Hours</th><th scope="col" class="d-none d-xl-table-cell text-end">Holidays</th><th scope="col" class="d-none d-xl-table-cell text-end">Policies</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Calendar</th><th scope="col">Working days</th><th scope="col">Hours</th><th scope="col" class="tv-from-1280 text-end">Holidays</th><th scope="col" class="tv-from-1280 text-end">Policies</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>
       {% for c in calendars %}<tr class="{% if not c.is_active %}tv-row-muted{% endif %}">
         <td class="tv-col-main"><a class="tv-row-link" href="{% url 'sla:calendar_detail' c.pk %}">{{ c.name }}</a>{% if c.description %}<div class="tv-cell-sub">{{ c.description|truncatechars:60 }}</div>{% endif %}</td>
         <td>{% include "sla/_week_strip.html" with calendar=c %}<span class="visually-hidden">{{ c.weekday_names|join:", " }}</span></td>
         <td class="tv-num text-nowrap"><i class="icon-clock text-secondary" aria-hidden="true"></i> {{ c.start_time|time:"H:i" }} – {{ c.end_time|time:"H:i" }}</td>
-        <td class="d-none d-xl-table-cell text-end tv-num">{{ c.holidays.all|length }}</td>
-        <td class="d-none d-xl-table-cell text-end tv-num">{{ c.policies.all|length }}</td>
+        <td class="tv-from-1280 text-end tv-num">{{ c.holidays.all|length }}</td>
+        <td class="tv-from-1280 text-end tv-num">{{ c.policies.all|length }}</td>
         <td>{% if c.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
         <td class="text-end tv-col-actions">
           <div class="dropdown">

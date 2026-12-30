@@ -1,9 +1,33 @@
+from functools import wraps
+
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 
 
 class PermMixin(LoginRequiredMixin, PermissionRequiredMixin):
     """Anonymous -> redirect to login; authenticated without permission -> 403."""
     raise_exception = False
+
+
+def unique_name_errors(form_valid):
+    """Decorator for `form_valid` of create/edit views of records with a unique name: when somebody else saves the same
+    name between the form's check and this save, show the form's normal message instead of an error page (audit DB-010,
+    Dec 2026)."""
+
+    @wraps(form_valid)
+    def wrapper(self, form):
+        try:
+            with transaction.atomic():
+                return form_valid(self, form)
+        except IntegrityError:
+            try:
+                form.instance.validate_constraints()
+            except ValidationError as exc:
+                form.add_error(None, exc)
+                return self.form_invalid(form)
+            raise
+    return wrapper
 
 
 class SortMixin:

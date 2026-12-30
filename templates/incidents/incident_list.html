@@ -24,7 +24,7 @@
 </section>
 
 <div class="tv-card" id="incidentResults">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+  <div class="tv-list-head">
     <nav class="tv-segmented" aria-label="Quick views">
       {% for key, label, url in scope_links %}<a href="{{ url }}" class="{% if scope == key %}active{% endif %}"{% if scope == key %} aria-current="page"{% endif %} data-loading-link="#incidentTable">{{ label }}</a>{% endfor %}
     </nav>
@@ -54,31 +54,33 @@
   <div id="incidentTable">
   {% if incidents %}
   <div class="table-responsive tv-table-sticky">
-    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+    <table class="table tv-table tv-table-fit tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Incidents</caption>
       <thead><tr>
         {% include "components/sort_th.html" with key="number" label="Incident" url=sort_urls.number sort=sort target="#incidentTable" %}
-        {% include "components/sort_th.html" with key="severity" label="Severity" url=sort_urls.severity sort=sort target="#incidentTable" %}
-        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#incidentTable" %}
-        <th scope="col" class="d-none d-lg-table-cell">Owner</th>
-        <th scope="col" class="d-none d-xl-table-cell">Vendor</th>
-        {% include "components/sort_th.html" with key="started" label="Started" url=sort_urls.started sort=sort cls="d-none d-md-table-cell" target="#incidentTable" %}
-        <th scope="col" class="d-none d-xl-table-cell">Duration</th>
-        <th scope="col"><span class="visually-hidden">Actions</span></th>
+        {% include "components/sort_th.html" with key="severity" label="Severity" url=sort_urls.severity sort=sort cls="tv-c-severity" target="#incidentTable" %}
+        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort cls="tv-c-status" target="#incidentTable" %}
+        <th scope="col" class="tv-from-1200 tv-c-person">Owner</th>
+        <th scope="col" class="tv-from-1440 tv-c-vendor">Vendor</th>
+        {% include "components/sort_th.html" with key="started" label="Started" url=sort_urls.started sort=sort cls="tv-from-1200 tv-c-started" target="#incidentTable" %}
+        <th scope="col" class="tv-from-1300 tv-c-duration">Duration</th>
+        <th scope="col" class="tv-col-actions"><span class="visually-hidden">Actions</span></th>
       </tr></thead>
       <tbody>
       {% for i in incidents %}<tr>
         <td class="tv-col-main">
           <div class="tv-row-ref"><span class="tv-ref">{{ i.number }}</span>{% if i.affected_service %}<span class="tv-sep" aria-hidden="true">·</span><span class="tv-row-cat">{{ i.affected_service }}</span>{% endif %}</div>
           <a class="tv-row-link" href="{% url 'incidents:incident_detail' i.pk %}">{{ i.title|truncatechars:80 }}</a>
-          <div class="tv-row-meta d-lg-none"><span class="tv-cell-sub d-inline"><i class="icon-user" aria-hidden="true"></i> {% if i.owner %}<span class="visually-hidden">Owner: </span>{{ i.owner.display_name }}{% else %}No owner{% endif %}</span></div>
+          <div class="tv-row-meta d-lg-none"><span class="tv-cell-sub d-inline tv-until-1200"><i class="icon-user" aria-hidden="true"></i> {% if i.owner %}<span class="visually-hidden">Owner: </span>{{ i.owner.display_name }}{% else %}No owner{% endif %}</span>
+            {% if i.vendor %}<span class="tv-cell-sub d-none d-md-inline tv-until-1440"><i class="icon-building-2" aria-hidden="true"></i> <span class="visually-hidden">Vendor: </span>{{ i.vendor.name }}</span>{% endif %}
+            <span class="tv-cell-sub d-none d-md-inline tv-until-1300" title="Started {{ i.started_at|date:'d M Y, H:i' }}">{{ i.is_active|yesno:"running,lasted" }} {{ i.duration|human_duration }}</span></div>
         </td>
         <td>{% include "incidents/_badges.html" with kind="severity" value=i.severity label=i.get_severity_display %}</td>
         <td>{% include "incidents/_badges.html" with kind="status" value=i.status label=i.get_status_display %}</td>
-        <td class="d-none d-lg-table-cell text-nowrap">{% if i.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ i.owner|initials }}</span><span class="small">{{ i.owner.display_name }}</span></span>{% else %}<span class="small text-secondary">Unassigned</span>{% endif %}</td>
-        <td class="d-none d-xl-table-cell small text-nowrap">{{ i.vendor.name|or_dash }}</td>
-        <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num">{{ i.started_at|date:"d M Y, H:i" }}</div><div class="tv-cell-sub">{{ i.started_at|ago }}</div></td>
-        <td class="d-none d-xl-table-cell small text-nowrap tv-num">{{ i.duration|human_duration }}{% if i.is_active %} <span class="tv-live-dot" role="img" title="Still running" aria-label="still running"></span>{% endif %}</td>
+        <td class="tv-from-1200">{% if i.owner %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ i.owner|initials }}</span><span class="small tv-cut" title="{{ i.owner.display_name }}">{{ i.owner.display_name }}</span></span>{% else %}<span class="small text-secondary">Unassigned</span>{% endif %}</td>
+        <td class="tv-from-1440 small"><span class="tv-cut"{% if i.vendor %} title="{{ i.vendor.name }}"{% endif %}>{{ i.vendor.name|or_dash }}</span></td>
+        <td class="tv-from-1200 text-nowrap"><div class="small tv-num">{{ i.started_at|date:"d M Y, H:i" }}</div><div class="tv-cell-sub">{{ i.started_at|ago }}</div></td>
+        <td class="tv-from-1300 small text-nowrap tv-num">{{ i.duration|human_duration }}{% if i.is_active %} <span class="tv-live-dot" role="img" title="Still running" aria-label="still running"></span>{% endif %}</td>
         <td class="text-end tv-col-actions">
           <div class="dropdown">
             <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ i.number }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>

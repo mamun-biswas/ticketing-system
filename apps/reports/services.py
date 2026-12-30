@@ -9,6 +9,7 @@ optional chart). The same result feeds the web page, the Excel export and the PD
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
@@ -19,13 +20,13 @@ from apps.incidents import services as incident_services
 from apps.sla.models import TicketSLA
 from apps.tickets import services as ticket_services
 
-from .base import (_end, _group_stats, _start, average, base_tickets, can_see_sla, Column, default_range,
+from .base import (_end, _group_stats, _start, ALL_TICKETS, average, base_tickets, can_see_sla, Column, default_range,
                    department_ids, describe_filters, DONE, MAX_RANGE_DAYS, P, percent, period_tickets,
                    PRIORITY_ORDER, reopened_ids, ReportFilters, ReportResult, resolution_hours, S, Section,
-                   sla_breached, sla_map, STATUS_COLORS, UNRESOLVED)
+                   sla_breached, sla_map, STATUS_COLORS, STATUS_FILTER_CHOICES, status_values, UNRESOLVED)
 
 # Result objects, filters and shared helpers are in base.py (audit ARCH-004) and re-exported here.
-REEXPORTED = (_end, _group_stats, _start, average, base_tickets, can_see_sla, Column, default_range, department_ids, describe_filters, DONE, MAX_RANGE_DAYS, P, percent, period_tickets, PRIORITY_ORDER, reopened_ids, ReportFilters, ReportResult, resolution_hours, S, Section, sla_breached, sla_map, STATUS_COLORS, UNRESOLVED)
+REEXPORTED = (_end, _group_stats, _start, ALL_TICKETS, average, base_tickets, can_see_sla, Column, default_range, department_ids, describe_filters, DONE, MAX_RANGE_DAYS, P, percent, period_tickets, PRIORITY_ORDER, reopened_ids, ReportFilters, ReportResult, resolution_hours, S, Section, sla_breached, sla_map, STATUS_COLORS, STATUS_FILTER_CHOICES, status_values, UNRESOLVED)
 MAX_ROWS = 10_000          # ticket rows kept in one report (page and Excel)
 PDF_MAX_ROWS = 2_000       # ticket rows written to a PDF (larger PDFs are slow and unreadable)
 YEARS_BACK = 10            # yearly report covers at most this many years
@@ -50,7 +51,8 @@ def ticket_report(user, f: ReportFilters) -> ReportResult:
     reopened = reopened_ids(ids)
     stats = _group_stats(tickets, sla, reopened, show_sla)
 
-    result = ReportResult("tickets", "Ticket report", describe_filters(f))
+    title = "Ticket report" + (f" - {dict(STATUS_FILTER_CHOICES)[f.status]}" if f.status else "")
+    result = ReportResult("tickets", title, describe_filters(f))
     result.summary = [("Tickets", stats["total"], "int"), ("Unresolved", stats["unresolved"], "int"),
                       ("Resolved / closed", stats["resolved"], "int"), ("Avg. resolution time", stats["avg"], "hours"),
                       ("Reopened", stats["reopened"], "int")]
@@ -58,9 +60,11 @@ def ticket_report(user, f: ReportFilters) -> ReportResult:
         result.summary.append(("SLA breaches", stats["breaches"], "int"))
 
     by_status = Counter(t.status for t in tickets)
+    shown = set(status_values(f.status))  # with a status filter only the chosen statuses are listed
+    statuses = [(value, label) for value, label in S.choices if value in shown]
     result.sections.append(Section("By status", [Column("Status"), Column("Tickets", "int"), Column("Share", "pct")],
                                    [[label, by_status.get(value, 0), percent(by_status.get(value, 0), len(tickets))]
-                                    for value, label in S.choices],
+                                    for value, label in statuses],
                                    totals=["Total", len(tickets), 100 if tickets else None], key="status"))
 
     groups = defaultdict(list)
@@ -102,9 +106,13 @@ def ticket_report(user, f: ReportFilters) -> ReportResult:
             row.append("" if s is None else "Breached" if sla_breached(s) else "Met" if s.resolution_met_at else "Running")
         rows.append(row)
     result.sections.append(Section("Tickets", cols, rows, note=_truncation_note(truncated), key="tickets", paginate=True))
-    result.chart = {"type": "doughnut", "title": "Tickets by status", "labels": [label for _, label in S.choices],
-                    "datasets": [{"label": "Tickets", "data": [by_status.get(v, 0) for v, _ in S.choices],
-                                  "colors": [STATUS_COLORS[v] for v, _ in S.choices]}]}
+    if len(statuses) == 1:  # one status: a single-slice chart says nothing, show the priorities instead
+        result.chart = {"type": "bar", "title": "Tickets by priority", "labels": [p.label for p in PRIORITY_ORDER],
+                        "datasets": [{"label": "Tickets", "data": [len(groups[p]) for p in PRIORITY_ORDER]}]}
+    else:
+        result.chart = {"type": "doughnut", "title": "Tickets by status", "labels": [label for _, label in statuses],
+                        "datasets": [{"label": "Tickets", "data": [by_status.get(v, 0) for v, _ in statuses],
+                                      "colors": [STATUS_COLORS[v] for v, _ in statuses]}]}
     return result
 
 
@@ -186,7 +194,10 @@ def _sla_row(slas):
 
 def sla_report(user, f: ReportFilters) -> ReportResult:
     qs = period_tickets(user, f)
-    slas = list(TicketSLA.objects.filter(ticket__in=qs.values("pk")).select_related("ticket", "ticket__vendor"))
+    # only what `_sla_row` and the grouping read (audit LT-07, Dec 2026); same figures
+    slas = list(TicketSLA.objects.filter(ticket__in=qs.values("pk")).select_related("ticket", "ticket__vendor").only(
+        "responded_at", "response_breached", "resolution_met_at", "resolution_breached",
+        "ticket__priority", "ticket__status", "ticket__vendor__name"))
     cols = [Column("Tickets with SLA", "int"), Column("Response met", "int"), Column("Response missed", "int"),
             Column("Response %", "pct"), Column("Resolution met", "int"), Column("Resolution missed", "int"),
             Column("Resolution %", "pct"), Column("Open & breached", "int")]
@@ -298,6 +309,19 @@ def _bucket(dt, mode):
     return (local.year, local.month) if mode == "monthly" else local.year
 
 
+class _Buckets:
+    """`_bucket` for many timestamps: the start of each local month/year is worked out once, then each timestamp is
+    placed by comparison (bisect) instead of a time-zone conversion per value (audit LT-07, Dec 2026: 135,810
+    conversions for one monthly report at 100,000 tickets). Same result as `_bucket` inside [start, end)."""
+
+    def __init__(self, keys, mode):
+        self.keys = keys
+        self.starts = [_start(date(k[0], k[1], 1) if mode == "monthly" else date(k, 1, 1)) for k in keys]
+
+    def __call__(self, dt):
+        return self.keys[bisect_right(self.starts, dt) - 1]
+
+
 def period_report(user, f: ReportFilters) -> ReportResult:
     today = timezone.localdate()
     mode = f.mode if f.mode in ("monthly", "yearly") else "monthly"
@@ -324,16 +348,17 @@ def period_report(user, f: ReportFilters) -> ReportResult:
     # assignee and vendor rows took 0.9 s for 30,000 tickets. Months/years are still worked out in local time here.
     dates = base.filter(window).select_related(None).order_by().values_list("created_at", "resolved_at", "closed_at")
     show_sla = can_see_sla(user)
+    bucket = _Buckets(keys, mode)
     created, resolved, closed, hours, breaches = Counter(), Counter(), Counter(), defaultdict(list), Counter()
     for created_at, resolved_at, closed_at in dates.iterator(chunk_size=2000):
         if start <= created_at < end:
-            created[_bucket(created_at, mode)] += 1
+            created[bucket(created_at)] += 1
         if resolved_at and start <= resolved_at < end:
-            k = _bucket(resolved_at, mode)
+            k = bucket(resolved_at)
             resolved[k] += 1
             hours[k].append((resolved_at - created_at).total_seconds() / 3600 if resolved_at >= created_at else None)
         if closed_at and start <= closed_at < end:
-            closed[_bucket(closed_at, mode)] += 1
+            closed[bucket(closed_at)] += 1
     if show_sla:
         breach_dates = TicketSLA.objects.filter(ticket__in=base.values("pk")).filter(
             Q(response_breached_at__gte=start, response_breached_at__lt=end) |
@@ -342,7 +367,7 @@ def period_report(user, f: ReportFilters) -> ReportResult:
         for pair in breach_dates.iterator(chunk_size=2000):
             for when in pair:
                 if when and start <= when < end:
-                    breaches[_bucket(when, mode)] += 1
+                    breaches[bucket(when)] += 1
 
     cols = [Column("Month" if mode == "monthly" else "Year"), Column("Created", "int"), Column("Resolved", "int"),
             Column("Closed", "int"), Column("Avg. resolution", "hours")]
@@ -360,7 +385,7 @@ def period_report(user, f: ReportFilters) -> ReportResult:
         totals.append(sum(breaches.values()))
 
     result = ReportResult(f"periods-{mode}", title, [period_line] + [x for x in describe_filters(f, dates=False)
-                                                                    if x != "All tickets you may see"])
+                                                                    if x != ALL_TICKETS])
     result.summary = [("Created", totals[1], "int"), ("Resolved", totals[2], "int"), ("Closed", totals[3], "int"),
                       ("Avg. resolution time", totals[4], "hours")]
     if show_sla:
@@ -390,7 +415,7 @@ DIMENSIONS = ("department", "category", "priority", "vendor")
 REPORTS = {
     "tickets": ReportDef("tickets", "Ticket report", "reports.view_ticket_reports", ticket_report, "icon-ticket",
                          "Tickets created in a period: totals, by status, priority and category, and the full list.",
-                         ("date_from", "date_to", *DIMENSIONS)),
+                         ("date_from", "date_to", "status", *DIMENSIONS)),
     "vendors": ReportDef("vendors", "Vendor performance", "reports.view_vendor_reports", vendor_report, "icon-building-2",
                          "Per vendor: tickets, resolution rate and time, reopened tickets, SLA results and incidents.",
                          ("date_from", "date_to", "category", "priority", "vendor")),

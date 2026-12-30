@@ -70,7 +70,7 @@ class LimitTests(AttachmentTestCase):
     def test_default_limit_is_25_mb_and_10_files(self):
         self.assertEqual(settings.TICKET_ATTACHMENT_MAX_BYTES, 25 * MB)
         self.assertEqual(settings.TICKET_ATTACHMENT_MAX_FILES, 10)
-        self.assertEqual(settings.MAX_UPLOAD_SIZE_BYTES, 10 * MB)  # vendor documents unchanged
+        self.assertEqual(settings.VENDOR_DOCUMENT_MAX_BYTES, 25 * MB)  # vendor documents: 25 MB too since 14 Dec 2026
 
     def test_file_over_10_mb_is_now_accepted(self):
         r = self.create([upload("big.pdf", PDF + b"0" * (12 * MB))])

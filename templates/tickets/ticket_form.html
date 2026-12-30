@@ -61,7 +61,7 @@
       <fieldset class="tv-form-section">
         <legend class="tv-form-section-title">Requester <span class="tv-optional">Optional</span></legend>
         <p class="tv-form-section-hint">Raising this for someone else? Choose them here; otherwise the ticket is yours.</p>
-        <div class="row g-3"><div class="col-md-6">{% include "components/form_field.html" with field=form.requester %}</div></div>
+        <div class="row g-3"><div class="col-md-6">{% include "components/form_field.html" with field=form.requester hide_label=True %}</div></div>
       </fieldset>
       {% endif %}
 
@@ -74,6 +74,7 @@
       {% endif %}
 
       <div class="tv-form-actions">
+        {% include "components/required_note.html" %}
         <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
         <button class="btn btn-primary" type="submit"><span class="spinner-border d-none" aria-hidden="true" data-loading-spinner></span> {% if ticket %}Save changes{% else %}Create ticket{% endif %}</button>
       </div>

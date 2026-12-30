@@ -21,7 +21,7 @@
       <fieldset class="tv-form-section">
         <legend class="tv-form-section-title">Email</legend>
         {% if request.user.email %}<p class="tv-form-section-hint">Emails go to <strong>{{ request.user.email }}</strong>.</p>{% endif %}
-        {% include "components/form_field.html" with field=form.email_enabled %}
+        <div class="tv-switch-list">{% include "components/form_field.html" with field=form.email_enabled %}</div>
       </fieldset>
       <fieldset class="tv-form-section">
         <legend class="tv-form-section-title">Email me about</legend>

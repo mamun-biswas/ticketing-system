@@ -10,6 +10,7 @@
 <div class="tv-card">
   <form method="get" class="tv-filterbar" data-loading="#auditTable" aria-label="Filter audit entries">
     {% if per_page != 25 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+    {% if date_range == "all" and request.GET.range == "all" %}<input type="hidden" name="range" value="all">{% endif %}
     <div class="tv-filter-search"><i class="icon-search" aria-hidden="true"></i><label class="visually-hidden" for="{{ filter_form.q.id_for_label }}">Search record names</label>{{ filter_form.q }}</div>
     <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#auditFilterMore" aria-expanded="false" aria-controls="auditFilterMore">
       <i class="icon-sliders-horizontal" aria-hidden="true"></i> Filters{% if filter_chips %} <span class="tv-badge tv-badge-planned">{{ filter_chips|length }}</span>{% endif %}
@@ -35,33 +36,45 @@
   {% if filter_form.errors %}<div class="alert alert-danger m-3 mb-0" role="alert">{% for field in filter_form %}{% for e in field.errors %}<div>{{ field.label }}: {{ e }}</div>{% endfor %}{% endfor %}</div>{% endif %}
   {% url 'audit_logs:log_list' as clear_url %}
   {% include "components/filter_chips.html" with chips=filter_chips clear_url=clear_url %}
+  <p class="tv-date-range tv-list-note" data-date-range="{{ date_range }}">
+    <i class="icon-calendar" aria-hidden="true"></i> Date range:
+    {% if date_range == "last" %}<strong>Last {{ range_days }} days</strong> ({{ range_start|date:"d M Y" }} to today) – the default for searches.
+      <a href="{{ all_time_url }}">Search all time</a> or choose dates under “Date and ID”.
+    {% elif date_range == "custom" %}<strong>{% if filter_form.cleaned_data.date_from %}{{ filter_form.cleaned_data.date_from|date:"d M Y" }}{% else %}the beginning{% endif %} to {% if filter_form.cleaned_data.date_to %}{{ filter_form.cleaned_data.date_to|date:"d M Y" }}{% else %}today{% endif %}</strong> (chosen dates).
+    {% else %}<strong>All time</strong>{% if searching %} – searching every entry. <a href="{{ last_days_url }}">Last {{ range_days }} days only</a>{% endif %}.
+    {% endif %}
+  </p>
 
   <div id="auditTable">
   {% if logs %}
   <div class="table-responsive tv-table-sticky">
     <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Audit entries, newest first</caption>
-      <thead><tr><th scope="col">Record</th><th scope="col">Action</th><th scope="col" class="d-none d-md-table-cell">Actor</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="d-none d-xl-table-cell">Source</th><th scope="col" class="d-none d-xl-table-cell">IP address</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+      <thead><tr><th scope="col">Record</th><th scope="col">Action</th><th scope="col" class="d-none d-md-table-cell">Actor</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="tv-from-1280">Source</th><th scope="col" class="tv-from-1280">IP address</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
       <tbody>
       {% for log in logs %}<tr>
         <td class="tv-col-main">
-          {% if log.content_type %}<div class="tv-cell-sub">{{ log.content_type.model }}</div>{% endif %}
+          {% if log.content_type %}<div class="tv-cell-sub">{{ log.content_type|record_type }}</div>{% endif %}
           <a class="tv-row-link" href="{% url 'audit_logs:log_detail' log.pk %}">{{ log.object_repr|or_dash }}</a>
           <div class="tv-cell-sub d-md-none">{{ log.actor_username|default:"System" }}, {{ log.created_at|ago }}</div>
         </td>
         <td><span class="tv-badge tv-badge-{{ log.action|audit_kind }}"><i class="{{ log.action|audit_icon }}" aria-hidden="true"></i> {{ log.get_action_display }}</span></td>
         <td class="d-none d-md-table-cell text-nowrap">{% if log.actor_username %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ log.actor_username|initials }}</span><span class="small">{{ log.actor_username }}</span></span>{% else %}<span class="small text-secondary">System</span>{% endif %}</td>
         <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num">{{ log.created_at|date:"d M Y H:i:s" }}</div><div class="tv-cell-sub">{{ log.created_at|ago }}</div></td>
-        <td class="d-none d-xl-table-cell small">{{ log.get_source_display }}</td>
-        <td class="d-none d-xl-table-cell small tv-num">{{ log.ip_address|or_dash }}</td>
+        <td class="tv-from-1280 small">{{ log.get_source_display }}</td>
+        <td class="tv-from-1280 small tv-num">{{ log.ip_address|or_dash }}</td>
         <td class="text-end tv-col-actions"><a class="btn btn-sm btn-ghost px-2" href="{% url 'audit_logs:log_detail' log.pk %}" aria-label="Details of audit entry {{ log.pk }}" title="Details"><i class="icon-chevron-right" aria-hidden="true"></i></a></td>
       </tr>{% endfor %}
       </tbody>
     </table>
   </div>
-  {% include "components/table_foot.html" with noun="entry" %}
+  {% include "components/table_foot.html" with noun="entry" plural="entries" %}
+  {% else %}
+  {% if date_range == "last" %}
+  {% include "components/empty_state.html" with icon="icon-scroll-text" message="No audit entries match your filters." hint="Only the last 90 days were searched. Older entries are kept: search all time to include them." action_url=all_time_url action_label="Search all time" action_icon="icon-calendar" %}
   {% else %}
   {% include "components/empty_state.html" with icon="icon-scroll-text" message="No audit entries match your filters." hint="Try a wider date range or remove some filters." action_url=clear_url action_label="Clear filters" action_icon="icon-x" %}
+  {% endif %}
   {% endif %}
   </div>
 </div>

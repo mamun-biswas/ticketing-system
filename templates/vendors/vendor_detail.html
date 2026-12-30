@@ -66,9 +66,9 @@
       </div>
       {% if contracts %}
       <div class="table-responsive">
-        <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+        <table class="table tv-table tv-table-stack tv-table-fit table-hover align-middle mb-0">
           <caption class="visually-hidden">Contracts of {{ vendor.name }}</caption>
-          <thead><tr><th scope="col">Contract</th><th scope="col">Period</th><th scope="col" class="d-none d-md-table-cell text-end">Value</th><th scope="col">Status</th></tr></thead>
+          <thead><tr><th scope="col">Contract</th><th scope="col" class="tv-c-period">Period</th><th scope="col" class="tv-c-value d-none d-md-table-cell text-end">Value</th><th scope="col" class="tv-c-state">Status</th></tr></thead>
           <tbody>
           {% for c in contracts %}<tr>
             <td class="tv-col-main"><div class="tv-ref">{{ c.contract_no }}</div><a class="tv-row-link" href="{% url 'vendors:contract_detail' c.pk %}">{{ c.title }}</a></td>
@@ -80,7 +80,7 @@
         </table>
       </div>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-file-text" message="No contracts recorded." hint="Record agreements with their period and value to get expiry warnings." %}
+      {% include "components/empty_state.html" with icon="icon-file-text" message="No contracts recorded." hint="Record agreements with their period and value to get expiry warnings." compact=True %}
       {% endif %}
     </section>
     {% endif %}
@@ -95,20 +95,20 @@
         </div>
       </div>
       {% if documents %}
-      <ul class="tv-linklist">
+      <ul class="tv-linklist tv-linklist-wrap">
         {% for d in documents %}
         <li class="{% if not d.is_active %}tv-row-muted{% endif %}">
           <span class="tv-file-icon" aria-hidden="true"><i class="{{ d.doc_type|doc_icon }}"></i></span>
           <div class="min-w-0">
             <div class="d-flex flex-wrap gap-2 align-items-center">
-              <span class="fw-medium">{{ d.title }}</span>
+              {% include "vendors/_document_title.html" %}
               {% if d.is_confidential %}<span class="tv-badge tv-badge-warning"><i class="icon-lock" aria-hidden="true"></i> Confidential</span>{% endif %}
               {% if not d.is_active %}<span class="tv-badge tv-badge-inactive">Archived</span>{% endif %}
             </div>
             <div class="tv-cell-sub">{{ d.get_doc_type_display }}{% if d.contract %}, {{ d.contract.contract_no }}{% endif %}, {{ d.original_name }}, {{ d.size|filesizeformat }}</div>
             <div class="tv-cell-sub">Uploaded {{ d.created_at|date:"d M Y" }}{% if d.uploaded_by %} by {{ d.uploaded_by.display_name }}{% endif %}</div>
           </div>
-          <a class="btn btn-sm btn-ghost" href="{% url 'vendors:document_download' d.pk %}" aria-label="Download {{ d.title }}" title="Download"><i class="icon-download" aria-hidden="true"></i></a>
+          {% include "vendors/_document_open.html" %}
           {% if perms.vendors.change_vendordocument %}
           <div class="dropdown">
             <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions for {{ d.title }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
@@ -123,7 +123,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents uploaded." hint="Keep agreements, certificates and invoices here; downloads are recorded." %}
+      {% include "components/empty_state.html" with icon="icon-folder-open" message="No documents uploaded." hint="Keep agreements, certificates and invoices here; downloads are recorded." compact=True %}
       {% endif %}
     </section>
     {% endif %}
@@ -165,7 +165,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-contact" message="No contact persons recorded." hint="Add who to call for support, escalation and billing." %}
+      {% include "components/empty_state.html" with icon="icon-contact" message="No contact persons recorded." hint="Add who to call for support, escalation and billing." compact=True %}
       {% endif %}
     </section>
     {% endif %}
@@ -187,7 +187,7 @@
         {% endfor %}
       </ol>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-history" message="No recorded activity yet." %}
+      {% include "components/empty_state.html" with icon="icon-history" message="No recorded activity yet." compact=True %}
       {% endif %}
     </section>
     {% endif %}
@@ -244,3 +244,4 @@
   </aside>
 </div>
 {% endblock %}
+{% block extra_js %}{% if documents %}{% include "components/attachment_preview_modal.html" %}<script src="{% asset 'js/attachments.js' %}"></script>{% endif %}{% endblock %}

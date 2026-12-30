@@ -16,6 +16,7 @@ from django.utils.text import slugify
 
 from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import log_action
+from apps.common.stored_files import atomic_with_files, store_file
 from apps.incidents import services as incident_services
 from apps.tickets import services as ticket_services
 
@@ -154,12 +155,14 @@ def _check_attachment_room(article, count):
 def _store_attachments(article, uploads, actor):
     """Store every (file, ValidatedUpload) pair; returns the display names (for the audit entry)."""
     for upload, info in uploads:
-        KBAttachment.objects.create(article=article, file=upload, original_name=info.display_name,
-                                    content_type=info.content_type, size=info.size, uploaded_by=actor)
+        attachment = KBAttachment(article=article, file=upload, original_name=info.display_name,
+                                  content_type=info.content_type, size=info.size, uploaded_by=actor)
+        store_file(attachment)
+        attachment.save()
     return [info.display_name for _, info in uploads]
 
 
-@transaction.atomic
+@atomic_with_files()
 def add_attachments(*, article, actor, uploads, request=None):
     """Attach validated files (`[(file, ValidatedUpload)]`, see `AttachmentsMixin`) to an existing article."""
     uploads = list(uploads or [])
@@ -191,7 +194,7 @@ def remove_attachment(*, attachment, actor, request=None):
 
 
 # ------------------------------------------------------------------ create / edit
-@transaction.atomic
+@atomic_with_files()
 def create_article(*, actor, title, article_type, category, summary, body, tags="", audience=KBArticle.Audience.STAFF,
                    review_by=None, source_ticket=None, source_incident=None, uploads=None, request=None):
     tags = normalize_tags(tags)

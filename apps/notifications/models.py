@@ -32,12 +32,15 @@ class EmailStatus(models.TextChoices):
     PENDING = "pending", "Waiting to be sent"
     SENT = "sent", "Sent"
     FAILED = "failed", "Failed"
+    SENDING = "sending", "Being sent"  # claimed by one sender, so no other sender sends it too (audit ARCH-005)
 
 
 class Notification(TimeStampedModel):
     """In-app notification for one user; optionally also emailed (see email_status)."""
 
-    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    # no separate index: `notif_recipient_read_idx` (recipient, is_read, created_at) serves it (audit DB-006)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications",
+                                  db_index=False)
     event_type = models.CharField(max_length=20, choices=EventType.choices, default=EventType.OTHER)
     title = models.CharField(max_length=200)
     message = models.CharField(max_length=500, blank=True)

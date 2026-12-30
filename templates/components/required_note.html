@@ -1,0 +1,2 @@
+{# "* Required" at the left of a form's action bar, only when the form has a required field. The labels say "(required)" to screen readers already. #}
+{% load shell_tags %}{% if form|has_required %}<p class="tv-form-note" aria-hidden="true"><span class="tv-required">*</span> Required</p>{% endif %}

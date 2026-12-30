@@ -4,37 +4,39 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, IntegerField, Q, Value, When
-from django.http import JsonResponse
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
 
 from apps.common import file_views
+from apps.common.stored_files import atomic_with_files
 from apps.common.views import PermMixin, SortMixin, querystring_without_page
 
 from . import services
+from .access import search_condition
 from .forms import (ApproveForm, RejectForm, AssignForm, CommentForm, StatusForm, TicketCreateForm, TicketEditForm,
                     TicketFilterForm)
 from .models import Ticket
 from .views_attachments import attachment_download, attachment_preview
 from .views_categories import CategoryCreateView, CategoryListView, CategoryUpdateView, category_toggle_active
+from .views_people import assignee_search, requester_search
 
-# Attachment and category views live in views_attachments.py / views_categories.py (technical audit ARCH-004, Dec
-# 2026) and are re-exported here.
+# Attachment, category and people-search views live in views_attachments.py / views_categories.py / views_people.py
+# (technical audit ARCH-004, Dec 2026) and are re-exported here.
 REEXPORTED = (file_views, attachment_download, attachment_preview, CategoryCreateView, CategoryListView, CategoryUpdateView,
-              category_toggle_active)
+              category_toggle_active, assignee_search, requester_search)
 PAGE_SIZE = 20
 PAGE_SIZES = (10, 20, 50, 100)
 TICKET_SORTS = {
     "created": ("created_at", "id"), "number": ("number",), "title": ("title",), "status": ("status", "-created_at"),
     "priority": ("priority_rank", "-created_at"), "updated": ("updated_at", "id"),
 }
-PRIORITY_RANK = Case(When(priority="critical", then=Value(0)), When(priority="high", then=Value(1)),
-                     When(priority="medium", then=Value(2)), default=Value(3), output_field=IntegerField())
+# Priority sort: `Ticket.priority_rank` is a stored, indexed column since Dec 2026 (audit LT-08); it used to be this
+# expression, computed for every ticket on each sorted page.
 
 
 def _flash_errors(request, form_or_exc):
@@ -83,6 +85,21 @@ class TicketListView(PermMixin, SortMixin, ListView):
             return redirect(request.path + ("?" + params.urlencode() if params else ""))
         return super().get(request, *args, **kwargs)
 
+    def paginate_queryset(self, queryset, page_size):
+        """Page of tickets in two steps for staff who see every ticket (audit LT-08, Dec 2026).
+
+        The list query joins categories and requesters (required relations, so inner joins). Without statistics SQLite
+        then starts from the small category table and sorts every ticket for each page - 190-490 ms at 100,000
+        tickets, whatever the sort. Here the page's ids are read first from the ticket table alone (the sort indexes
+        apply: newest first, priority), then only those rows are loaded with their relations, in the same order.
+        Same tickets, same order, one extra query. Requesters and vendor users see few tickets and keep one query."""
+        paginator, page, object_list, is_paginated = super().paginate_queryset(queryset, page_size)
+        if services.sees_every_ticket(self.request.user):
+            ids = list(page.object_list.values_list("pk", flat=True))
+            rows = {ticket.pk: ticket for ticket in queryset.order_by().filter(pk__in=ids)}
+            page.object_list = object_list = [rows[pk] for pk in ids if pk in rows]
+        return paginator, page, object_list, is_paginated
+
     def get_paginate_by(self, queryset):
         try:
             size = int(self.request.GET.get("per_page", PAGE_SIZE))
@@ -93,7 +110,7 @@ class TicketListView(PermMixin, SortMixin, ListView):
 
     def get_queryset(self):
         user = self.request.user
-        qs = services.visible_tickets(user).select_related("requester__department").annotate(priority_rank=PRIORITY_RANK)
+        qs = services.visible_tickets(user).select_related("requester__department")
         scope = self.request.GET.get("scope", "")
         self.scope = scope if scope in self.available_scopes() else ""
         if self.scope == "mine":
@@ -110,10 +127,7 @@ class TicketListView(PermMixin, SortMixin, ListView):
         if self.filter_form.is_valid():
             cd = self.filter_form.cleaned_data
             if cd["q"]:
-                q = cd["q"].strip()
-                qs = qs.filter(Q(number__icontains=q) | Q(title__icontains=q) | Q(description__icontains=q)
-                               | Q(requester__username__icontains=q) | Q(requester__first_name__icontains=q)
-                               | Q(requester__last_name__icontains=q))
+                qs = qs.filter(search_condition(user, cd["q"].strip()))
             if cd["status"] == "active":
                 qs = qs.filter(status__in=services.ACTIVE_STATUSES)
             elif cd["status"]:
@@ -167,8 +181,13 @@ class TicketListView(PermMixin, SortMixin, ListView):
         bulk = services.bulk_actions(self.request.user)
         if bulk:
             ctx.update(bulk=bulk, bulk_limit=services.BULK_LIMIT, bulk_next=self.request.get_full_path(),
-                       bulk_priorities=Ticket.Priority.choices,
-                       bulk_assignees=AssignForm.grouped_choices(self.request.user) if "assign" in bulk["actions"] else [])
+                       bulk_priorities=Ticket.Priority.choices)
+            if "assign" in bulk["actions"]:
+                groups = AssignForm.grouped_choices(self.request.user)
+                if sum(len(people) for _, people in groups) > settings.REQUESTER_CHOICES_INLINE_MAX:
+                    ctx["bulk_assignee_search"] = reverse("tickets:assignee_search") + "?list=bulk"
+                else:
+                    ctx["bulk_assignees"] = groups
         return ctx
 
     CHIP_FIELDS = ("q", "status", "priority", "category", "subcategory", "assignee", "vendor", "department", "created_from", "created_to")
@@ -198,15 +217,17 @@ class TicketListView(PermMixin, SortMixin, ListView):
 
 
 # ------------------------------------------------------------------ create / edit
+@transaction.non_atomic_requests
 @login_required
 def ticket_create(request):
+    """The files are checked (and scanned for viruses, up to a minute each) before the transaction starts (audit DB-009)."""
     if not request.user.has_perm("tickets.add_ticket"):
         raise PermissionDenied
     form = TicketCreateForm(request.POST or None, request.FILES or None, user=request.user)
     if request.method == "POST" and form.is_valid():
         cd = form.cleaned_data
         try:
-            with transaction.atomic():
+            with atomic_with_files():
                 category, subcategory, created = services.ensure_categories(
                     actor=request.user, category=cd.get("category"), subcategory=cd.get("subcategory"),
                     new_category=cd.get("new_category", ""), new_subcategory=cd.get("new_subcategory", ""), request=request)
@@ -320,11 +341,15 @@ def ticket_assign(request, pk):
     return redirect("tickets:ticket_detail", pk=pk)
 
 
+@transaction.non_atomic_requests
 @login_required
 @require_POST
 def ticket_bulk(request):
     """Bulk assign / priority / status from the ticket list (UI/UX audit M7). Only tickets the user can see are
-    touched; each one goes through the normal service and is reported as updated, unchanged or skipped."""
+    touched; each one goes through the normal service and is reported as updated, unchanged or skipped.
+
+    `bulk_update` saves every ticket in a transaction of its own, so other people's saves wait for one ticket, not for up
+    to 100 (audit PERF-009, 26 Dec 2026). If an unexpected error stops it, the tickets already done stay saved."""
     if not services.bulk_actions(request.user):
         raise PermissionDenied
     nxt = request.POST.get("next", "")
@@ -411,8 +436,7 @@ def ticket_take(request, pk):
         messages.error(request, "This ticket is already assigned.")
     else:
         try:
-            services.assign_ticket(ticket=ticket, actor=request.user, assignee=request.user, vendor=ticket.vendor,
-                                   request=request, check_assignable=False)
+            services.take_ticket(ticket=ticket, actor=request.user, request=request)
             messages.success(request, f"{ticket.number} is now assigned to you.")
         except ValidationError as exc:
             _flash_errors(request, exc)
@@ -439,9 +463,11 @@ def ticket_status(request, pk):
     return redirect("tickets:ticket_detail", pk=pk)
 
 
+@transaction.non_atomic_requests
 @login_required
 @require_POST
 def ticket_comment(request, pk):
+    """Files are checked before the transaction, which `services.add_comment` opens itself (audit DB-009)."""
     if not request.user.has_perm("tickets.add_ticketcomment"):
         raise PermissionDenied
     ticket = _get_ticket(request, pk)
@@ -462,18 +488,3 @@ def ticket_comment(request, pk):
 def _attach_limits():
     return {"attach_max_mb": settings.TICKET_ATTACHMENT_MAX_BYTES // (1024 * 1024),
             "attach_max_files": settings.TICKET_ATTACHMENT_MAX_FILES}
-
-
-@login_required
-@require_GET
-def requester_search(request):
-    """People matching `q` for the New ticket requester list (search mode, audit QUERY-004). Same permission and the
-    same people as the form; never for vendor users (they never see the organisation's people)."""
-    user = request.user
-    from .forms import can_choose_requester, search_requesters, user_label
-    if not can_choose_requester(user):
-        raise PermissionDenied
-    people, more = search_requesters(user, request.GET.get("q", "").strip()[:100])
-    response = JsonResponse({"results": [{"id": u.pk, "text": user_label(u)} for u in people], "more": more})
-    response["Cache-Control"] = "private, no-store"
-    return response

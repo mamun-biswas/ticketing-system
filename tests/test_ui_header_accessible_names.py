@@ -94,12 +94,12 @@ class HeaderAccessibleNameTests(TestCase):
         hidden, visible = visible_and_hidden(self.bell())
         self.assertEqual(visible, "99+")
 
-    def test_account_button_name_contains_initials_and_username(self):
+    def test_account_button_name_contains_initials_name_and_role(self):  # full name since 29 Dec 2026 (was the sign-in name)
         button = self.user_button()
         self.assertIn('<span class="tv-avatar">TM</span>', button)  # initials are visible, so they are in the name
-        self.assertIn('<span class="tv-user-name">tm</span>', button)
+        self.assertIn('<span class="tv-user-name">Tara Mann</span>', button)
         hidden, visible = visible_and_hidden(button)
-        self.assertEqual(visible, "TM tm")
+        self.assertEqual(visible, "TM Tara Mann Ticket Manager")
         self.assertEqual(hidden, ", account menu")
 
     def test_vendor_user_header(self):
@@ -108,7 +108,8 @@ class HeaderAccessibleNameTests(TestCase):
         va.groups.add(Group.objects.get(name="Vendor User"))
         self.client.force_login(va)
         html = self.page()
-        self.assertIn('<span class="tv-user-name">va</span><span class="visually-hidden">, account menu</span>', html)
+        hidden, visible = visible_and_hidden(self.user_button())
+        self.assertEqual((visible, hidden), ("VA va Acme Software", ", account menu"))  # no full name: the sign-in name
         self.assertNotIn('aria-label="Account menu', html)
 
 
@@ -121,8 +122,8 @@ class HeaderCssTests(TestCase):
         return m.group(1)
 
     def test_user_name_is_visually_hidden_on_phones_not_removed(self):
-        block = self.css[self.css.index("@media (max-width: 767.98px) {\n  .tv-user-name"):]
-        body = self.rule(r"\.tv-user-name")
+        block = self.css[self.css.index("@media (max-width: 767.98px) {\n  .tv-user-id {"):]  # name and second line
+        body = re.match(r"[^{]*\{\s*\.tv-user-id\s*\{([^}]*)\}", block).group(1)
         self.assertIn("clip: rect(0, 0, 0, 0)", body)
         self.assertNotIn("display: none", body)
         self.assertTrue(block.startswith("@media (max-width: 767.98px)"))

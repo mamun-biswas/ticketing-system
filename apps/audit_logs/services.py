@@ -22,22 +22,35 @@ SENSITIVE_MARKERS = ("password", "secret", "token")
 
 
 def _valid_ip(value):
+    """The address in `value` ("10.1.1.5", "10.1.1.5:51234" as IIS writes it, "2001:db8::1", "[2001:db8::1]:51234") or None."""
+    text = (value or "").strip()
+    if text.startswith("["):
+        text = text[1:].split("]", 1)[0]
+    elif text.count(":") == 1:
+        text = text.split(":", 1)[0]
     try:
-        return str(ipaddress.ip_address((value or "").strip()))
+        return str(ipaddress.ip_address(text))
     except ValueError:
         return None
 
 
 def get_client_ip(request):
-    """Client IP. X-Forwarded-For is only honoured when AUDIT_TRUST_X_FORWARDED_FOR is enabled."""
+    """Client IP. X-Forwarded-For is only honoured when AUDIT_TRUST_X_FORWARDED_FOR is enabled.
+
+    The header is read from the end: every proxy adds the address it was called from as the last entry, while anything
+    before it can be typed by the visitor himself. Reading the first entry let one address pass as many and escape the
+    per-address sign-in lockout (audit SEC-014, Dec 2026). The proxy's own address is skipped."""
     if request is None:
         return None
+    remote = _valid_ip(request.META.get("REMOTE_ADDR"))
     if getattr(settings, "AUDIT_TRUST_X_FORWARDED_FOR", False):
-        forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0]
-        ip = _valid_ip(forwarded)
-        if ip:
-            return ip
-    return _valid_ip(request.META.get("REMOTE_ADDR"))
+        for entry in reversed(request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")):
+            ip = _valid_ip(entry)
+            if ip is None:
+                break  # not an address: do not trust anything before it
+            if ip != remote:
+                return ip
+    return remote
 
 
 def get_user_agent(request):
@@ -197,12 +210,16 @@ def lockout_state(username, request=None, now=None):
     oldest = None
     name = (username or "").strip()
     if name and settings.LOGIN_FAILURE_LIMIT:
-        last_ok = (LoginHistory.objects.filter(event=LoginEvent.LOGIN, username_attempted__iexact=name)
-                   .order_by("-created_at").values_list("created_at", flat=True).first())
-        by_name = failures.filter(username_attempted__iexact=name)
-        if last_ok:
-            by_name = by_name.filter(created_at__gt=last_ok)
-        times = list(by_name.order_by("-created_at").values_list("created_at", flat=True)[:settings.LOGIN_FAILURE_LIMIT])
+        # This name's sign-in events inside the window, newest first (one look-up on the created_at index; the event
+        # type is checked here, not in SQL, so that SQLite does not pick the event index instead). Only a
+        # successful sign-in inside the window can change the count - failures before `since` are not counted anyway -
+        # so this gives the same decision as before, which read every successful sign-in ever made under the name
+        # (26 ms at 200,000 rows and growing; audit QUERY-010, Dec 2026).
+        events = list(LoginHistory.objects.filter(created_at__gte=since, username_attempted__iexact=name)
+                      .order_by("-created_at").values_list("event", "created_at"))
+        last_ok = next((at for event, at in events if event == LoginEvent.LOGIN), None)
+        times = [at for event, at in events
+                 if event == LoginEvent.FAILED and (last_ok is None or at > last_ok)][:settings.LOGIN_FAILURE_LIMIT]
         if len(times) >= settings.LOGIN_FAILURE_LIMIT:
             oldest = times[-1]
     ip = get_client_ip(request)

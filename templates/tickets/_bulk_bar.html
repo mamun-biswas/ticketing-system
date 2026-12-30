@@ -12,8 +12,8 @@ were updated or skipped and why. Script: static/js/app.js "Bulk actions".{% endc
       {% for key, label in bulk.actions.items %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
     </select>
     {% if "assign" in bulk.actions %}<span data-bulk-for="assign"><label class="visually-hidden" for="bulkAssignee">Assign to</label>
-    <select class="form-select form-select-sm" id="bulkAssignee" name="assignee">
-      <option value="none">— Unassigned —</option>
+    <select class="form-select form-select-sm" id="bulkAssignee" name="assignee"{% if bulk_assignee_search %} data-searchable data-search-url="{{ bulk_assignee_search }}"{% endif %}>
+      <option value="none" data-keep>— Unassigned —</option>
       {% for group, opts in bulk_assignees %}<optgroup label="{{ group }}">{% for value, label in opts %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
     </select></span>{% endif %}
     <span data-bulk-for="priority"><label class="visually-hidden" for="bulkPriority">Priority</label>

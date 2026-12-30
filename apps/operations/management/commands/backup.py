@@ -4,8 +4,9 @@ from apps.operations import services
 
 
 class Command(BaseCommand):
-    help = ("Back up the SQLite database and uploaded files into a dated folder in BACKUP_DIR (safe while the server "
-            "runs). Old backups beyond BACKUP_KEEP are deleted. Schedule it daily.")
+    help = ("Back up the database (SQLite: copy of the file; PostgreSQL: pg_dump) and uploaded files into a dated "
+            "folder in BACKUP_DIR (safe while the server runs). Old backups beyond BACKUP_KEEP are deleted. "
+            "Schedule it daily.")
 
     def add_arguments(self, parser):
         parser.add_argument("--no-media", action="store_true", help="Skip the uploaded files (database only).")

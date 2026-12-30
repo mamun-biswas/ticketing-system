@@ -26,5 +26,6 @@ urlpatterns = [
     path("<int:pk>/documents/new/", views.DocumentCreateView.as_view(), name="document_create"),
     path("documents/<int:pk>/edit/", views.DocumentUpdateView.as_view(), name="document_update"),
     path("documents/<int:pk>/toggle-active/", views.document_toggle_active, name="document_toggle_active"),
+    path("documents/<int:pk>/preview/", views.document_preview, name="document_preview"),
     path("documents/<int:pk>/download/", views.document_download, name="document_download"),
 ]

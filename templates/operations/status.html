@@ -10,8 +10,8 @@
 </div>
 
 <section class="tv-card tv-kpis tv-kpis-4 mb-4" aria-label="Summary of checks">
-  <div class="tv-kpi tv-stat-danger"><span class="tv-stat-icon"><i class="icon-circle-x" aria-hidden="true"></i></span><span class="tv-kpi-label">Must fix</span><span class="tv-kpi-value tv-num">{{ counts.fail }}</span><span class="tv-kpi-note">before others use the system</span></div>
-  <div class="tv-kpi tv-stat-warn"><span class="tv-stat-icon"><i class="icon-triangle-alert" aria-hidden="true"></i></span><span class="tv-kpi-label">Should fix</span><span class="tv-kpi-value tv-num">{{ counts.warn }}</span><span class="tv-kpi-note">recommended</span></div>
+  <div class="tv-kpi{% if counts.fail %} tv-stat-danger{% endif %}"><span class="tv-stat-icon"><i class="icon-circle-x" aria-hidden="true"></i></span><span class="tv-kpi-label">Must fix</span><span class="tv-kpi-value tv-num">{{ counts.fail }}</span><span class="tv-kpi-note">before others use the system</span></div>
+  <div class="tv-kpi{% if counts.warn %} tv-stat-warn{% endif %}"><span class="tv-stat-icon"><i class="icon-triangle-alert" aria-hidden="true"></i></span><span class="tv-kpi-label">Should fix</span><span class="tv-kpi-value tv-num">{{ counts.warn }}</span><span class="tv-kpi-note">recommended</span></div>
   <div class="tv-kpi tv-stat-ok"><span class="tv-stat-icon"><i class="icon-circle-check" aria-hidden="true"></i></span><span class="tv-kpi-label">Good</span><span class="tv-kpi-value tv-num">{{ counts.ok }}</span><span class="tv-kpi-note">checks passed</span></div>
   <div class="tv-kpi"><span class="tv-stat-icon"><i class="icon-info" aria-hidden="true"></i></span><span class="tv-kpi-label">For information</span><span class="tv-kpi-value tv-num">{{ counts.info }}</span><span class="tv-kpi-note">choices to be aware of</span></div>
 </section>
@@ -70,7 +70,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      {% include "components/empty_state.html" with icon="icon-archive" message="No backups yet." hint="Run python manage.py backup, then schedule it daily." %}
+      {% include "components/empty_state.html" with icon="icon-archive" message="No backups yet." hint="Run python manage.py backup, then schedule it daily." compact=True %}
       {% endif %}
       <div class="tv-card-foot"><i class="icon-folder-open" aria-hidden="true"></i> Backup folder: <code>{{ backup_dir }}</code>. Copy it to another disk or server regularly.</div>
     </section>

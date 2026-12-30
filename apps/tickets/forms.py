@@ -1,7 +1,7 @@
 from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 
 from apps.accounts.models import Department
@@ -31,12 +31,41 @@ def requester_choices(user):
 
 def search_requesters(user, term, limit=20):
     """(people, more) whose username, name or e-mail contains every word of `term` (requester search)."""
-    qs = requester_choices(user)
+    return matching_people(requester_choices(user), term, limit, extra=("email",))
+
+
+def matching_people(qs, term, limit=20, extra=()):
+    """(people of `qs`, more) where every word of `term` is in the username, the name or one of the `extra` fields."""
     for word in term.split()[:5]:
-        qs = qs.filter(Q(username__icontains=word) | Q(first_name__icontains=word) | Q(last_name__icontains=word)
-                       | Q(email__icontains=word))
+        match = Q()
+        for field in ("username", "first_name", "last_name", *extra):
+            match |= Q(**{f"{field}__icontains": word})
+        qs = qs.filter(match)
     rows = list(qs[:limit + 1])
     return rows[:limit], len(rows) > limit
+
+
+class LongPeopleSelect(forms.Select):
+    """Assignee filter of the ticket list. With `search_url` set, the page holds only the fixed choices ("Me", "Unassigned")
+    and the chosen person; the searchable list loads the others while typing (audit PERF-010, 26 Dec 2026). The form still
+    knows and validates every choice."""
+    search_url = ""
+
+    def optgroups(self, name, value, attrs=None):
+        if not self.search_url:
+            return super().optgroups(name, value, attrs)
+        full = self.choices
+        try:
+            self.choices = [(k, label) for k, label in full if not str(k).isdigit() or str(k) in value]
+            return super().optgroups(name, value, attrs)
+        finally:
+            self.choices = full
+
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        if self.search_url and value and not str(value).isdigit():
+            option["attrs"]["data-keep"] = ""  # stays in the list while searching
+        return option
 
 
 class RequesterSelect(forms.Select):
@@ -346,10 +375,24 @@ class CommentForm(AttachmentsMixin, BootstrapFormMixin, forms.Form):
         return body
 
 
+class DepartmentChoiceField(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        return obj.full_path + ("" if obj.is_active else " (inactive - ignored)")
+
+
 class CategoryForm(BootstrapFormMixin, forms.ModelForm):
+    # Who receives "New ticket" for this category - notification recipients only (no assignment, routing,
+    # visibility or permission effect). docs/NEW_TICKET_NOTIFICATION_RECIPIENTS.md
+    handling_departments = DepartmentChoiceField(
+        queryset=Department.objects.none(), required=False, widget=forms.CheckboxSelectMultiple,
+        label="Handling departments (new-ticket alerts only)",
+        help_text="Ticket assigners in the selected departments are told about new tickets in this category. "
+                  "Sub-departments are only included when selected. This does not assign or route tickets. "
+                  "Leave empty to notify all ticket assigners.")
+
     class Meta:
         model = Category
-        fields = ["name", "parent", "is_active"]
+        fields = ["name", "parent", "is_active", "handling_departments"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -358,9 +401,41 @@ class CategoryForm(BootstrapFormMixin, forms.ModelForm):
             qs = qs.exclude(pk=self.instance.pk)
         self.fields["parent"].queryset = qs.order_by("name")
         self.fields["parent"].empty_label = "— None (top-level category) —"
+        # active departments, plus inactive ones that are still mapped (shown as inactive until removed)
+        mapped = list(self.instance.handling_departments.values_list("pk", flat=True)) if self.instance.pk else []
+        departments = Department.objects.filter(Q(is_active=True) | Q(pk__in=mapped))
+        self.fields["handling_departments"].queryset = departments
+        # labels from one query of all departments (full path without a query per parent)
+        every = {d.pk: d for d in Department.objects.only("pk", "name", "parent", "is_active")}
+
+        def label(d):
+            parts, seen, node = [], set(), d
+            while node is not None and node.pk not in seen:
+                parts.append(node.name)
+                seen.add(node.pk)
+                node = every.get(node.parent_id)
+            return " / ".join(reversed(parts)) + ("" if d.is_active else " (inactive - ignored)")
+        self.fields["handling_departments"].choices = sorted(
+            ((d.pk, label(d)) for d in departments), key=lambda choice: choice[1].lower())
+        if self.instance.pk and self.instance.parent_id or self.initial.get("parent") or self.data.get("parent"):
+            self.fields["handling_departments"].help_text += " For a subcategory, leave empty to use the parent category's departments."
 
     def clean_name(self):
         return self.cleaned_data["name"].strip()
+
+
+def assignee_filter_people(user, visible):
+    """People who are the assignee of at least one ticket the user may see, by username (ticket list filter).
+
+    For people who see every ticket, ask "has at least one assigned ticket" per user (EXISTS on the assignee index)
+    instead of joining every ticket and removing duplicates: 100 -> 2 ms on SQLite, 323 -> 25 ms on PostgreSQL at
+    100,000 tickets (audit PERF-008, Dec 2026). For everyone else the join over their few visible tickets stays: it is
+    the faster form there (EXISTS would probe the visibility rule once per user). Same people, same order."""
+    if user is None or services.sees_every_ticket(user):
+        people = User.objects.filter(Exists(Ticket.objects.filter(assignee=OuterRef("pk"))))
+    else:
+        people = User.objects.filter(assigned_tickets__in=visible.values("pk")).distinct()
+    return people.order_by("username").select_related("vendor")
 
 
 class TicketFilterForm(BootstrapFormMixin, forms.Form):
@@ -369,7 +444,7 @@ class TicketFilterForm(BootstrapFormMixin, forms.Form):
     priority = forms.ChoiceField(required=False, choices=[("", "All priorities")] + list(Ticket.Priority.choices))
     category = forms.ModelChoiceField(Category.objects.filter(parent__isnull=True).order_by("name"), required=False, empty_label="All categories")
     subcategory = subcategory_filter_field()
-    assignee = forms.ChoiceField(required=False)
+    assignee = forms.ChoiceField(required=False, widget=LongPeopleSelect)
     vendor = forms.ModelChoiceField(Vendor.objects.order_by("name"), required=False, empty_label="All vendors")
     department = forms.ModelChoiceField(Department.objects.order_by("name"), required=False, empty_label="All departments",
                                         label="Requester department")
@@ -384,10 +459,12 @@ class TicketFilterForm(BootstrapFormMixin, forms.Form):
         if user is not None and user.vendor_id:
             del self.fields["vendor"]  # vendor users must not see other vendors
             del self.fields["department"]  # nor the organisation's departments
-        people = User.objects.filter(assigned_tickets__in=visible.values("pk")).distinct().order_by("username")
-        people = people.select_related("vendor")
-        self.fields["assignee"].choices = ([("", "Anyone"), ("me", "Me"), ("none", "Unassigned")]
-                                           + [(str(u.pk), services.assignee_label(u)) for u in people])
+        people = [(str(u.pk), services.assignee_label(u)) for u in assignee_filter_people(user, visible)]
+        field = self.fields["assignee"]
+        field.choices = [("", "Anyone"), ("me", "Me"), ("none", "Unassigned")] + people
+        if user is not None and len(people) > settings.REQUESTER_CHOICES_INLINE_MAX:
+            field.widget.search_url = reverse("tickets:assignee_search")
+            field.widget.attrs.update({"data-search-url": field.widget.search_url, "data-searchable": ""})
 
     def clean(self):
         data = super().clean()

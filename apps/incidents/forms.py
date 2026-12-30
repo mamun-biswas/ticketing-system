@@ -146,7 +146,10 @@ class IncidentFilterForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["status"].choices = [("", "All statuses"), ("active", "Not resolved/closed")] + list(Incident.Status.choices)
-        owners = User.objects.filter(owned_incidents__isnull=False).distinct().order_by("username")
+        owners = User.objects.filter(owned_incidents__isnull=False)
+        if user is not None and user.vendor_id:  # vendor users: only owners of their vendor's incidents (no staff list)
+            owners = owners.filter(owned_incidents__vendor_id=user.vendor_id)
+        owners = owners.distinct().order_by("username")
         self.fields["owner"].choices = [("", "Anyone"), ("me", "Me"), ("none", "Unassigned")] + [(str(u.pk), user_label(u)) for u in owners]
         if user is not None and user.vendor_id:
             del self.fields["vendor"]

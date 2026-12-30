@@ -95,7 +95,7 @@ class FilterForm(BootstrapFormMixin, forms.Form):
     q = forms.CharField(required=False, label="Search", widget=forms.TextInput(attrs={"placeholder": "What are you looking for?"}))
     category = forms.ModelChoiceField(KBCategory.objects.none(), required=False, empty_label="All categories")
     article_type = forms.ChoiceField(required=False, label="Type", choices=[("", "All types")] + list(KBArticle.ArticleType.choices))
-    tag = forms.CharField(required=False, widget=forms.TextInput(attrs={"placeholder": "tag"}))
+    tag = forms.CharField(required=False, widget=forms.TextInput(attrs={"placeholder": "Tag"}))
     status = forms.ChoiceField(required=False, choices=[("", "Any status")] + list(KBArticle.Status.choices))
 
     def __init__(self, *args, show_status=False, **kwargs):

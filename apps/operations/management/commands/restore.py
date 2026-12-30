@@ -35,6 +35,10 @@ class Command(BaseCommand):
         self.stdout.write(f"Backup {folder.name} from {manifest.get('created_at')} - checksums OK.")
         for label, n in manifest.get("row_counts", {}).items():
             self.stdout.write(f"  {label}: {n}")
+        if "db.sqlite3" not in manifest.get("files", {}):  # PostgreSQL backup (Phase 4): checked, nothing changed
+            self.stdout.write("This is a PostgreSQL backup (db.dump). Nothing was changed: restore it with pg_restore "
+                              "as described in docs/BACKUP_RESTORE.md.")
+            return
         if not options["yes"]:
             answer = input("This REPLACES the current database" + ("" if options["no_media"] else " and uploaded files")
                            + ". Type RESTORE to continue: ")

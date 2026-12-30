@@ -47,7 +47,7 @@ class DropdownTests(SimpleTestCase):
         self.assertIn('prefers-reduced-motion: reduce', JS)
 
     def test_account_menu_labels_sentence_case(self):
-        rule = CSS[CSS.index(".tv-user-section {"):]
+        rule = CSS[CSS.index(".tv-user-facts dt {"):]  # the labels of the menu since 29 Dec 2026
         self.assertNotIn("uppercase", rule[:rule.index("}")])
 
 

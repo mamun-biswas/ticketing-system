@@ -13,7 +13,7 @@ ROLE_DESCRIPTIONS = {
     "Vendor Manager": "Manages vendors, contracts and vendor performance.",
     "Requester": "End user who raises and follows their own requests.",
     "Auditor": "Read-only access for review and audit.",
-    "Vendor User": "Staff of an external vendor. Sees only their vendor's tickets, raises tickets that need approval, can comment, update progress and mark work resolved (cannot close or reopen). Knowledge base: reads articles for all signed-in users, writes drafts (staff review and publish them) and links articles to their tickets.",
+    "Vendor User": "Staff of an external vendor. Sees only their vendor's tickets, raises tickets that need approval, can comment, update progress and mark work resolved (cannot close or reopen). Knowledge base: reads articles for all signed-in users, writes drafts (staff review and publish them) and links articles to their tickets. Incidents: views their vendor's incidents and posts updates on the timeline (no other changes).",
 }
 
 DEFAULT_ROLE_NAMES = tuple(ROLE_DESCRIPTIONS)

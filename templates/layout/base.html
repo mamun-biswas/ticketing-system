@@ -43,40 +43,46 @@
         <kbd aria-hidden="true">/</kbd>
       </form>
       {% endif %}
-      <button class="tv-icon-btn" type="button" data-palette-open aria-label="Go to or search (Ctrl+K)" title="Go to or search (Ctrl+K)" aria-haspopup="dialog"><i class="icon-command" aria-hidden="true"></i></button>
+      <button class="tv-icon-btn" type="button" data-palette-open aria-label="Go to or search (Ctrl+K)" title="Go to or search (Ctrl+K)" aria-haspopup="dialog"><i class="icon-command d-none d-lg-inline" aria-hidden="true"></i><i class="icon-search d-lg-none" aria-hidden="true"></i></button>
       <button class="tv-icon-btn" type="button" data-theme-toggle aria-label="Switch to dark theme" title="Switch theme"><i data-theme-icon class="icon-moon" aria-hidden="true"></i></button>
-      <a class="tv-icon-btn tv-bell" href="{% url 'notifications:list' %}" title="Notifications"><i class="icon-bell" aria-hidden="true"></i><span class="visually-hidden">Notifications</span>{% if unread_notifications %}<span class="visually-hidden">, </span><span class="tv-count">{% if unread_notifications > 99 %}99+{% else %}{{ unread_notifications }}{% endif %}</span><span class="visually-hidden"> unread</span>{% endif %}</a>
+      <a class="tv-icon-btn tv-bell" href="{% url 'notifications:list' %}" title="Notifications"{% if request.resolver_match.view_name == 'notifications:list' %} aria-current="page"{% endif %}><i class="icon-bell" aria-hidden="true"></i><span class="visually-hidden">Notifications</span>{% if unread_notifications %}<span class="visually-hidden">, </span><span class="tv-count">{% if unread_notifications > 99 %}99+{% else %}{{ unread_notifications }}{% endif %}</span><span class="visually-hidden"> unread</span>{% endif %}</a>
       <div class="dropdown tv-user">
         {% comment %}Account menu (Dec 2026): positioned by CSS (data-bs-display="static") so it opens in place with a fade/scale
            and also fades out; Bootstrap still handles the keyboard (arrows, Esc, focus return).{% endcomment %}
+        {% with u=request.user roles=request.user|role_list %}
         <button class="tv-user-btn" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-haspopup="menu">
-          <span class="tv-avatar">{{ request.user|initials }}</span>
-          <span class="tv-user-name">{{ request.user.get_username }}</span><span class="visually-hidden">, account menu</span>
+          <span class="tv-avatar">{{ u|initials }}</span>
+          <span class="tv-user-id"><span class="tv-user-name">{{ u.display_name }}</span>
+            {% if u.vendor_id %}<span class="tv-user-sub">{{ u.vendor.name }}</span>{% elif u.designation %}<span class="tv-user-sub">{{ u.designation }}</span>{% elif roles %}<span class="tv-user-sub">{{ roles.0 }}</span>{% endif %}</span><span class="visually-hidden">, account menu</span>
           <i class="icon-chevron-down tv-user-chevron d-none d-md-inline" aria-hidden="true"></i>
         </button>
         <ul class="dropdown-menu dropdown-menu-end tv-user-menu">
-          {% with roles=request.user|role_list %}
           <li class="tv-user-card">
-            <span class="tv-avatar tv-avatar-xl" aria-hidden="true">{{ request.user|initials }}</span>
+            <span class="tv-avatar tv-avatar-xl" aria-hidden="true">{{ u|initials }}</span>
             <div class="tv-user-card-text">
-              <div class="tv-user-card-name">{{ request.user.display_name }}</div>
-              {% if request.user.email %}<div class="tv-user-card-mail">{{ request.user.email }}</div>{% endif %}
-              {% if roles or request.user.vendor_id %}<div class="tv-user-card-tags">{% if request.user.vendor_id %}<span class="tv-user-tag is-vendor"><i class="icon-building-2" aria-hidden="true"></i> {{ request.user.vendor.name }}</span>{% endif %}{% for r in roles %}<span class="tv-user-tag">{{ r }}</span>{% endfor %}</div>{% endif %}
+              <div class="tv-user-card-name">{{ u.display_name }}</div>
+              {% if u.designation %}<div class="tv-user-card-post">{{ u.designation }}</div>{% endif %}
+              {% if u.email %}<div class="tv-user-card-mail">{{ u.email|email_wrap }}</div>{% endif %}
             </div>
           </li>
-          {% endwith %}
-          <li class="tv-user-section" aria-hidden="true">Account</li>
+          <li>
+            <dl class="tv-user-facts">
+              <div><dt>User name</dt><dd>{{ u.get_username }}</dd></div>
+              {% if roles %}<div><dt>Role{{ roles|length|pluralize }}</dt><dd>{% for r in roles %}<span class="tv-user-tag">{{ r }}</span>{% endfor %}</dd></div>{% endif %}
+              {% if u.vendor_id %}<div><dt>Vendor</dt><dd><span class="tv-user-tag is-vendor"><i class="icon-building-2" aria-hidden="true"></i> {{ u.vendor.name }}</span></dd></div>{% endif %}
+            </dl>
+          </li>
           <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><span class="tv-item-icon"><i class="icon-user" aria-hidden="true"></i></span> My profile</a></li>
           <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><span class="tv-item-icon"><i class="icon-key-round" aria-hidden="true"></i></span> Change password</a></li>
           <li><a class="dropdown-item" href="{% url 'notifications:settings' %}"><span class="tv-item-icon"><i class="icon-sliders-horizontal" aria-hidden="true"></i></span> Notification settings</a></li>
-          <li class="tv-user-section" aria-hidden="true">Help</li>
           <li><button type="button" class="dropdown-item" data-shortcuts-open><span class="tv-item-icon"><i class="icon-keyboard" aria-hidden="true"></i></span> Keyboard shortcuts <kbd class="ms-auto" aria-hidden="true">?</kbd></button></li>
           <li class="tv-user-foot">
             <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}
-              <button type="submit" class="dropdown-item tv-danger"><span class="tv-item-icon"><i class="icon-log-out" aria-hidden="true"></i></span> Sign out</button>
+              <button type="submit" class="dropdown-item"><span class="tv-item-icon"><i class="icon-log-out" aria-hidden="true"></i></span> Sign out</button>
             </form>
           </li>
         </ul>
+        {% endwith %}
       </div>
     </div>
   </header>

@@ -119,7 +119,21 @@
 </div>
 
 <div class="row g-4 mb-4 align-items-start">
-  <div class="{% if vendors is not None %}col-xl-4 col-lg-6{% else %}col-lg-6{% endif %}"><section class="tv-card">
+  <div class="col-xl-8 min-w-0"><section class="tv-card">
+    <div class="tv-card-header"><h2 class="h3 m-0">Recent activity</h2></div>
+    {% if recent %}<ol class="tv-feed">{% for h in recent|slice:":8" %}{% with ev=h|history_event %}
+      <li>
+        <span class="tv-avatar" aria-hidden="true">{% if h.actor %}{{ h.actor|initials }}{% else %}SY{% endif %}</span>
+        <div class="min-w-0">
+          <div class="tv-feed-line"><strong>{% if h.actor %}{{ h.actor.display_name }}{% else %}{{ h.actor_username|default:"System"|capfirst }}{% endif %}</strong> {{ ev.text }}</div>
+          <a class="tv-feed-ticket" href="{% url 'tickets:ticket_detail' h.ticket_id %}"><span class="tv-ref">{{ h.ticket.number }}</span> {{ h.ticket.title }}</a>
+        </div>
+        <time class="tv-feed-time" datetime="{{ h.created_at|date:'c' }}">{{ h.created_at|ago }}</time>
+      </li>{% endwith %}{% endfor %}</ol>
+    {% else %}{% include "components/empty_state.html" with icon="icon-activity" message="No activity yet." compact=True %}{% endif %}
+  </section></div>
+  <div class="col-xl-4"><div class="row g-4">
+  <div class="{% if vendors is not None %}col-md-6 col-xl-12{% else %}col-12{% endif %}"><section class="tv-card">
     <div class="tv-card-header"><h2 class="h3 m-0">Unresolved by priority</h2></div>
     <ul class="tv-bars">
       {% for value, label, n in priority_rows %}
@@ -131,7 +145,7 @@
       {% endfor %}
     </ul>
   </section></div>
-  {% if vendors is not None %}<div class="col-xl-4 col-lg-6"><section class="tv-card">
+  {% if vendors is not None %}<div class="col-md-6 col-xl-12"><section class="tv-card">
     <div class="tv-card-header d-flex justify-content-between align-items-center"><h2 class="h3 m-0">Vendor-wise tickets</h2>{% if perms.reports.view_vendor_reports %}<a class="small fw-normal text-decoration-none" href="{% url 'reports:detail' 'vendors' %}">Performance report</a>{% endif %}</div>
     {% if vendors %}<ul class="tv-bars">
       {% for v in vendors %}<li><a href="{% url 'vendors:vendor_detail' v.id %}">
@@ -141,21 +155,9 @@
       </a></li>{% endfor %}
     </ul>
     <p class="tv-card-foot">Bar = share of the vendor's tickets already resolved.</p>
-    {% else %}{% include "components/empty_state.html" with icon="icon-building-2" message="No tickets are assigned to vendors yet." %}{% endif %}
+    {% else %}{% include "components/empty_state.html" with icon="icon-building-2" message="No tickets are assigned to vendors yet." compact=True %}{% endif %}
   </section></div>{% endif %}
-  <div class="{% if vendors is not None %}col-xl-4{% else %}col-lg-6{% endif %}"><section class="tv-card">
-    <div class="tv-card-header"><h2 class="h3 m-0">Recent activity</h2></div>
-    {% if recent %}<ol class="tv-feed">{% for h in recent|slice:":6" %}
-      <li>
-        <span class="tv-avatar" aria-hidden="true">{% if h.actor %}{{ h.actor|initials }}{% else %}SY{% endif %}</span>
-        <div class="min-w-0">
-          <div class="tv-feed-line"><strong>{% if h.actor %}{{ h.actor.display_name }}{% else %}{{ h.actor_username|default:"System" }}{% endif %}</strong> {% if h.field == "status" %}set status to <b>{{ h.new_value }}</b>{% elif h.field == "assignee" %}assigned it to <b>{{ h.new_value|default:"nobody" }}</b>{% elif h.field == "vendor" %}set vendor <b>{{ h.new_value }}</b>{% elif h.field == "resolution" %}added a resolution{% else %}changed {{ h.field }}{% endif %}</div>
-          <a class="tv-feed-ticket" href="{% url 'tickets:ticket_detail' h.ticket_id %}"><span class="tv-ref">{{ h.ticket.number }}</span> {{ h.ticket.title|truncatechars:46 }}</a>
-        </div>
-        <time class="tv-feed-time" datetime="{{ h.created_at|date:'c' }}">{{ h.created_at|ago }}</time>
-      </li>{% endfor %}</ol>
-    {% else %}{% include "components/empty_state.html" with icon="icon-activity" message="No activity yet." %}{% endif %}
-  </section></div>
+  </div></div>
 </div>
 {{ trend_chart|json_script:"trend-chart" }}
 {% endif %}

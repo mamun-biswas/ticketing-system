@@ -520,7 +520,7 @@ class DocumentFlowTests(MediaTestCase):
         r = self.client.post(reverse("vendors:document_create", args=[self.vendor.pk]),
                              {"title": "No file", "doc_type": "other", "description": ""})
         self.assertContains(r, "This field is required")
-        with override_settings(MAX_UPLOAD_SIZE_BYTES=20):
+        with override_settings(VENDOR_DOCUMENT_MAX_BYTES=20):  # vendor documents have their own limit (25 MB, Dec 2026)
             self.assertContains(self.post_doc(), "too large")
         self.assertEqual(VendorDocument.objects.count(), 0)
         self.assertEqual(AuditLog.objects.filter(action="create", content_type__model="vendordocument").count(), 0)

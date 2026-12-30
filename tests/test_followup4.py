@@ -221,7 +221,9 @@ class VendorUserRoleTests(TestCase):
             "view_ticketattachment", "add_ticketattachment",
             "add_ticket"]} | {("sla", "view_ticketsla")}  # add_ticket: tickets/0007, needs approval
                          | {("knowledge_base", "view_kbarticle"), ("knowledge_base", "add_kbvote")}  # + SLA panel (Phase 6), KB reading (Phase 8)
-                         | {("knowledge_base", "add_kbarticle"), ("knowledge_base", "link_article")})  # KB drafts + links (kb/0004)
+                         | {("knowledge_base", "add_kbarticle"), ("knowledge_base", "link_article")}  # KB drafts + links (kb/0004)
+                         | {("incidents", "view_incident"), ("incidents", "view_incidentupdate"),
+                            ("incidents", "add_incidentupdate")})  # view incidents and post updates (incidents/0003, 0004)
 
     def test_vendor_user_cannot_close_reopen_or_manage(self):
         codenames = {c for _, c in self.codes()}
@@ -546,6 +548,8 @@ class VendorUserEndToEndTests(MediaTestCase):
         self.client.post(reverse("tickets:ticket_assign", args=[t.pk]), {"assignee": tm.pk, "vendor": acme.pk})
         client = self.client_class()
         self.assertTrue(client.login(username="acme.user", password=PW))
+        # the administrator knows the first password, so an own one comes first (audit SEC-015, Dec 2026)
+        client.post(reverse("accounts:password_change"), {"old_password": PW, "new_password1": PW + "own", "new_password2": PW + "own"})
         r = client.get(reverse("tickets:ticket_list"))
         self.assertEqual([x.number for x in r.context["tickets"]], [t.number])
         client.post(reverse("tickets:ticket_comment", args=[t.pk]), {"body": "We are on it"})

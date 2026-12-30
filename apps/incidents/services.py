@@ -16,6 +16,7 @@ from django.utils import timezone
 from apps.accounts.services import visible_users
 from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import log_action
+from apps.common.locks import lock_and_refresh
 from apps.tickets import services as ticket_services
 from apps.vendors.models import Vendor
 
@@ -51,6 +52,16 @@ def visible_incidents(user):
 
 def can_view(user, incident):
     return user.has_perm("incidents.view_incident") and visible_incidents(user).filter(pk=incident.pk).exists()
+
+
+def vendor_viewers(incident):
+    """Active users of the incident's vendor who may open it (the vendor side of `can_view`, in one query). Nobody while
+    the vendor is not active: its users cannot sign in either."""
+    if not incident.vendor_id:
+        return User.objects.none()
+    perm = Permission.objects.get(content_type__app_label="incidents", codename="view_incident")
+    return User.objects.filter(vendor_id=incident.vendor_id, vendor__status=Vendor.Status.ACTIVE, is_active=True).filter(
+        Q(is_superuser=True) | Q(groups__permissions=perm) | Q(user_permissions=perm)).distinct()
 
 
 def assignable_owners(actor):
@@ -150,6 +161,7 @@ def declare_incident(*, actor, title, description, severity=Incident.Severity.SE
 # ------------------------------------------------------------------ edit details / documentation
 @transaction.atomic
 def update_details(*, incident, actor, title, description, severity, affected_service, impact, started_at, request=None):
+    lock_and_refresh(incident)
     if incident.is_closed:
         raise ValidationError("A closed incident cannot be edited. Reopen it first.")
     _check_started_at(started_at)
@@ -182,6 +194,7 @@ def update_details(*, incident, actor, title, description, severity, affected_se
 @transaction.atomic
 def update_documentation(*, incident, actor, resolution_notes, root_cause, preventive_actions, request=None):
     """Write or amend the resolution documentation (allowed at any time, also after closing, for post-incident review)."""
+    lock_and_refresh(incident)
     new = {"resolution_notes": (resolution_notes or "").strip(), "root_cause": (root_cause or "").strip(),
            "preventive_actions": (preventive_actions or "").strip()}
     changes = {}
@@ -200,6 +213,7 @@ def update_documentation(*, incident, actor, resolution_notes, root_cause, preve
 @transaction.atomic
 def assign_incident(*, incident, actor, owner, vendor, request=None, check_assignable=True):
     """Set owner and/or vendor. A NEW incident becomes INVESTIGATING when it gets an owner."""
+    lock_and_refresh(incident)
     if incident.is_closed:
         raise ValidationError("A closed incident cannot be reassigned. Reopen it first.")
     old_owner, old_vendor = incident.owner, incident.vendor
@@ -229,9 +243,20 @@ def assign_incident(*, incident, actor, owner, vendor, request=None, check_assig
     return changes
 
 
+@transaction.atomic
+def take_incident(*, incident, actor, request=None):
+    """Become the owner: only while nobody owns the incident (checked under the lock, audit DB-010)."""
+    lock_and_refresh(incident)
+    if incident.owner_id:
+        raise ValidationError("This incident already has an owner.")
+    return assign_incident(incident=incident, actor=actor, owner=actor, vendor=incident.vendor, request=request,
+                           check_assignable=False)
+
+
 # ------------------------------------------------------------------ workflow
 @transaction.atomic
 def change_status(*, incident, actor, new_status, resolution_notes="", root_cause="", preventive_actions="", reason="", request=None):
+    lock_and_refresh(incident)
     old = incident.status
     if new_status == old:
         raise ValidationError("The incident already has this status.")
@@ -283,6 +308,11 @@ def change_status(*, incident, actor, new_status, resolution_notes="", root_caus
 # ------------------------------------------------------------------ timeline updates
 @transaction.atomic
 def add_update(*, incident, author, message, request=None):
+    """Post an update on the timeline. Vendor users: only while the incident is assigned to their own vendor (checked
+    under the lock - staff may have moved it to another vendor since the page was opened)."""
+    lock_and_refresh(incident)
+    if getattr(author, "vendor_id", None) and incident.vendor_id != author.vendor_id:
+        raise ValidationError("This incident is no longer assigned to your organisation, so your update was not posted.")
     if incident.is_closed:
         raise ValidationError("This incident is closed. Reopen it to add updates.")
     update = IncidentUpdate.objects.create(incident=incident, author=author, author_username=author.get_username(),
@@ -314,6 +344,7 @@ def _link(incident, ticket, actor):
 
 @transaction.atomic
 def link_ticket(*, incident, ticket, actor, request=None):
+    lock_and_refresh(incident)
     if incident.is_closed:
         raise ValidationError("A closed incident cannot be changed. Reopen it first.")
     if not ticket_services.visible_tickets(actor).filter(pk=ticket.pk).exists():
@@ -327,6 +358,7 @@ def link_ticket(*, incident, ticket, actor, request=None):
 
 @transaction.atomic
 def unlink_ticket(*, incident, ticket, actor, request=None):
+    lock_and_refresh(incident)
     if incident.is_closed:
         raise ValidationError("A closed incident cannot be changed. Reopen it first.")
     deleted, _ = IncidentTicket.objects.filter(incident=incident, ticket=ticket).delete()

@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -12,7 +13,7 @@ from apps.audit_logs.models import AuditAction
 from apps.audit_logs.services import form_changes, log_action, log_changes
 from apps.common.views import PermMixin
 from apps.operations.models import JobRun
-from apps.operations.services import job_status, record_job
+from apps.operations.services import record_job
 
 from . import services
 from .forms import CalendarForm, HolidayForm, PolicyForm, RuleForm
@@ -26,8 +27,7 @@ class OverviewView(PermMixin, ListView):
     context_object_name = "attention"
 
     def get_queryset(self):
-        user = self.request.user
-        self.data = services.cached_figures("overview", user, lambda: {**services.overview(user), "computed_at": timezone.now()})
+        self.data = services.running_figures(self.request.user)
         return self.data["attention"]
 
     def get_context_data(self, **kwargs):
@@ -37,15 +37,18 @@ class OverviewView(PermMixin, ListView):
         ctx.update(counts=self.data["counts"], total=self.data["total"], attention_total=self.data["attention_total"],
                    days=days, day_options=(7, 30, 90), compliance=services.compliance(self.request.user, days),
                    can_run=self.request.user.has_perm("sla.run_sla_check"),
-                   states=services.STATE_LABELS, check_job=job_status("check_sla"), computed_at=self.data.get("computed_at") if settings.SLA_FIGURES_CACHE_SECONDS else None,
+                   states=services.STATE_LABELS, computed_at=self.data.get("computed_at") if settings.SLA_FIGURES_CACHE_SECONDS else None,
                    kpis=[(key, services.STATE_LABELS[key], self.data["counts"].get(key, 0))
                          for key in ("breached", "at_risk", "running", "paused")])
         return ctx
 
 
+@transaction.non_atomic_requests
 @login_required
 @require_POST
 def run_check(request):
+    """Like the scheduled check: every ticket is saved by itself. One transaction around the whole run made everybody's
+    saves wait until it had finished (SQLite, 10 s with many alerts due; audit DB-009, Dec 2026)."""
     if not request.user.has_perm("sla.run_sla_check"):
         raise PermissionDenied
     with record_job("check_sla", source=JobRun.Source.MANUAL) as run:

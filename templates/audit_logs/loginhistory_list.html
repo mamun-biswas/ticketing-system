@@ -41,14 +41,14 @@
   <div class="table-responsive tv-table-sticky">
     <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Login events, newest first</caption>
-      <thead><tr><th scope="col">Username</th><th scope="col">Event</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="d-none d-lg-table-cell">IP address</th><th scope="col" class="d-none d-xl-table-cell">Browser</th></tr></thead>
+      <thead><tr><th scope="col">Username</th><th scope="col">Event</th><th scope="col" class="d-none d-md-table-cell">When</th><th scope="col" class="d-none d-lg-table-cell">IP address</th><th scope="col" class="tv-from-1280">Browser</th></tr></thead>
       <tbody>
       {% for e in events %}<tr>
         <td class="tv-col-main"><span class="fw-medium">{{ e.username_attempted|or_dash }}</span><div class="tv-cell-sub d-md-none">{{ e.created_at|date:"d M Y H:i" }}</div></td>
         <td><span class="tv-badge tv-badge-{{ e.event|login_kind }}"><i class="{{ e.event|login_icon }}" aria-hidden="true"></i> {{ e.get_event_display }}</span></td>
         <td class="d-none d-md-table-cell text-nowrap small tv-num">{{ e.created_at|date:"d M Y H:i:s" }}</td>
         <td class="d-none d-lg-table-cell small tv-num">{{ e.ip_address|or_dash }}</td>
-        <td class="d-none d-xl-table-cell small"><span class="tv-truncate" title="{{ e.user_agent }}">{{ e.user_agent|or_dash }}</span></td>
+        <td class="tv-from-1280 small"><span class="tv-truncate" title="{{ e.user_agent }}">{{ e.user_agent|or_dash }}</span></td>
       </tr>{% endfor %}
       </tbody>
     </table>

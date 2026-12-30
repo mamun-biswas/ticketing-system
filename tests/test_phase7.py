@@ -442,7 +442,7 @@ class VisibilityAndRolesTests(World):
         self.assertEqual(codes("Vendor Manager"), {"view_incident", "view_incidentupdate"})
         self.assertEqual(codes("Auditor"), {"view_incident", "view_incidentupdate"})
         self.assertEqual(codes("Requester"), set())
-        self.assertEqual(codes("Vendor User"), set())
+        self.assertEqual(codes("Vendor User"), {"view_incident", "view_incidentupdate", "add_incidentupdate"})  # incidents/0003 + 0004 (owner requests Dec 2026)
         for role in Group.objects.values_list("name", flat=True):
             self.assertFalse({c for c in codes(role) if c.startswith("delete_")}, role)
 
@@ -471,12 +471,15 @@ class VisibilityAndRolesTests(World):
         expect = {
             "tm": {"list", "detail", "create", "edit", "document"}, "adm": {"list", "detail", "create", "edit", "document"},
             "sup": {"list", "detail", "create", "edit", "document"}, "aud": {"list", "detail"}, "vm": {"list", "detail"},
-            "req": set(), "v1": set(),
+            "req": set(), "v1": {"list"},
         }
         for user, allowed in expect.items():
             self.login(user)
             for name, url in urls.items():
-                self.assertEqual(self.client.get(url).status_code, 200 if name in allowed else 403, f"{user}:{name}")
+                expected = 200 if name in allowed else 403
+                if user == "v1" and name == "detail":
+                    expected = 404  # vendor users may view incidents, but only their own vendor's (this one has no vendor)
+                self.assertEqual(self.client.get(url).status_code, expected, f"{user}:{name}")
         self.client.logout()
         for url in urls.values():
             self.assertEqual(self.client.get(url).status_code, 302)
@@ -501,13 +504,16 @@ class VisibilityAndRolesTests(World):
                 if name in ok:
                     self.assertIn(status, (302,), f"{user}:{name}")
                 else:
-                    self.assertEqual(status, 403, f"{user}:{name}")
+                    if user == "v1" and name in ("status", "update"):  # may view incidents and post updates, but this one is not their vendor's: hidden
+                        self.assertEqual(status, 404, f"{user}:{name}")
+                    else:
+                        self.assertEqual(status, 403, f"{user}:{name}")
         self.login("tm")
         for name, (url, _) in posts.items():
             self.assertEqual(self.client.get(url).status_code, 405, name)
 
     def test_sidebar_entries(self):
-        for user, shown, can_declare in [("tm", True, True), ("sup", True, True), ("aud", True, False), ("vm", True, False), ("req", False, False), ("v1", False, False)]:
+        for user, shown, can_declare in [("tm", True, True), ("sup", True, True), ("aud", True, False), ("vm", True, False), ("req", False, False), ("v1", True, False)]:
             self.login(user)
             html = self.client.get(reverse("dashboard:home")).content.decode()
             self.assertEqual(reverse("incidents:incident_list") in html, shown, user)
@@ -567,7 +573,7 @@ class CreatePageTests(World):
     def test_prefill_ignores_tickets_the_user_cannot_see(self):
         other = make_user("other", "Requester")
         t = new_ticket(other)
-        self.login("v1")  # vendor user: no incident access anyway
+        self.login("v1")  # vendor user: may view incidents, never declare them
         self.assertEqual(self.client.get(reverse("incidents:incident_create"), {"ticket": t.pk}).status_code, 403)
         group = Group.objects.create(name="Declarer")
         group.permissions.add(*Permission.objects.filter(codename__in=["view_incident", "add_incident", "view_ticket"]))
@@ -811,7 +817,7 @@ class TicketPageIntegrationTests(World):
         self.assertNotIn(f'<option value="{self.j.pk}">', self.client.get(reverse("tickets:ticket_detail", args=[self.t.pk])).content.decode())
 
     def test_panel_visibility_by_role(self):
-        for user, shown in [("tm", True), ("sup", True), ("aud", True), ("vm", True), ("req", False), ("v1", False)]:
+        for user, shown in [("tm", True), ("sup", True), ("aud", True), ("vm", True), ("req", False), ("v1", True)]:
             if user == "v1":
                 services_ticket = new_ticket(self.req, "For acme")
                 tservices.assign_ticket(ticket=services_ticket, actor=self.tm, assignee=self.sup, vendor=self.acme)
@@ -889,7 +895,7 @@ class NotificationTests(World):
         self.assertEqual(self.notes(self.sup).get().title, f"{i.number} is no longer yours")
         Notification.objects.all().delete()
         services.assign_incident(incident=Incident.objects.get(pk=i.pk), actor=self.sup2, owner=self.sup2, vendor=self.acme)  # vendor only
-        self.assertEqual(Notification.objects.count(), 0)
+        self.assertEqual(self.who_got(), {"v1"})  # the vendor's users (owner request 29 Dec 2026), nobody else
 
     def test_status_changes_reach_owner_reporter_and_managers_of_major_incidents(self):
         minor = self.declare(actor=self.tm, severity="sev3", owner=self.sup)
@@ -1033,7 +1039,8 @@ class EndToEndTests(World):
         for text in ("Memory leak in posting job", "Posting service restarted", "Vendor engaged", "Time to resolve", "Closed"):
             self.assertContains(page, text)
         self.assertEqual(self.notes(self.req).count(), 0)
-        self.assertEqual(self.notes(self.v1).count(), 0)
+        self.assertEqual(list(self.notes(self.v1).order_by("pk").values_list("event_type", flat=True)),
+                         ["incident_assigned", "incident_update"])  # told of the assignment and the staff update only
 
 
 class HistoryVisibilityTests(World):
@@ -1055,7 +1062,7 @@ class HistoryVisibilityTests(World):
         for user in ("sup", "tm", "aud", "vm"):
             self.assertEqual(shown[user], (True, True), user)
 
-    def test_vendor_user_sees_sla_lines_but_not_incident_lines(self):
+    def test_vendor_user_sees_sla_and_incident_lines(self):  # incident lines since vendor users may view incidents (Dec 2026)
         t = new_ticket(self.req)
         tservices.assign_ticket(ticket=t, actor=self.tm, assignee=self.sup, vendor=self.acme)
         TicketHistory.objects.create(ticket=t, actor=None, actor_username="system", field="sla", new_value="Resolution SLA breached")
@@ -1063,7 +1070,7 @@ class HistoryVisibilityTests(World):
         self.login("v1")
         fields = {h.field for h in self.client.get(reverse("tickets:ticket_detail", args=[t.pk])).context["history"]}
         self.assertIn("sla", fields)
-        self.assertNotIn("incident", fields)
+        self.assertIn("incident", fields)
 
     def test_visible_history_helper(self):
         t = new_ticket(self.req)

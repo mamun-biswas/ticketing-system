@@ -6,15 +6,24 @@
   {% if perms.tickets.add_category %}<div class="tv-page-actions"><a class="btn btn-primary" href="{% url 'tickets:category_create' %}"><i class="icon-plus" aria-hidden="true"></i> New category</a></div>{% endif %}
 </div>
 <div class="tv-card">
+  <div class="tv-list-head tv-list-head-only">
+    <nav class="tv-segmented" aria-label="Handling departments">
+      <a href="{% url 'tickets:category_list' %}" class="{% if not mapping_filter %}active{% endif %}"{% if not mapping_filter %} aria-current="page"{% endif %}>All</a>
+      <a href="{% url 'tickets:category_list' %}?mapping=unmapped" class="{% if mapping_filter == 'unmapped' %}active{% endif %}"{% if mapping_filter == 'unmapped' %} aria-current="page"{% endif %}>Not mapped <span class="tv-count-inline">{{ unmapped_count }}</span></a>
+      <a href="{% url 'tickets:category_list' %}?mapping=attention" class="{% if mapping_filter == 'attention' %}active{% endif %}"{% if mapping_filter == 'attention' %} aria-current="page"{% endif %}>Needs attention <span class="tv-count-inline">{{ attention_count }}</span></a>
+    </nav>
+    <p class="small text-secondary mb-0">Handling departments only decide who receives the “New ticket” notification.{% if not alerts_by_department %} <strong>Currently switched off</strong> (NEW_TICKET_ALERTS_BY_DEPARTMENT): every ticket assigner is notified.{% endif %}</p>
+  </div>
   {% if categories %}
   <div class="table-responsive">
     <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Ticket categories and their subcategories</caption>
-      <thead><tr><th scope="col">Category</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Category</th><th scope="col">Handling departments</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>
       {% for c in categories %}
         <tr class="tv-cat-parent{% if not c.is_active %} tv-row-muted{% endif %}">
           <td class="tv-col-main"><div class="d-flex gap-2 align-items-center"><i class="icon-folder text-secondary" aria-hidden="true"></i><span class="fw-medium">{{ c.name }}</span>{% with n=c.children.all|length %}{% if n %}<span class="tv-count-inline">{{ n }}</span>{% endif %}{% endwith %}</div></td>
+          <td>{% include "tickets/_category_handling.html" with h=c.handling %}</td>
           <td>{% if c.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
           <td class="text-end tv-col-actions">{% if perms.tickets.add_category or perms.tickets.change_category %}
             <div class="dropdown">
@@ -30,9 +39,10 @@
             </div>{% endif %}
           </td>
         </tr>
-        {% for s in c.children.all %}
+        {% for s in c.shown_children %}
         <tr class="tv-cat-child{% if not s.is_active %} tv-row-muted{% endif %}">
           <td class="tv-col-main"><div class="d-flex gap-2 align-items-center"><i class="icon-corner-down-right text-secondary" aria-hidden="true"></i><span>{{ s.name }}</span><span class="visually-hidden">(subcategory of {{ c.name }})</span></div></td>
+          <td>{% include "tickets/_category_handling.html" with h=s.handling %}</td>
           <td>{% if s.is_active %}<span class="tv-badge tv-badge-done">Active</span>{% else %}<span class="tv-badge tv-badge-inactive">Inactive</span>{% endif %}</td>
           <td class="text-end tv-col-actions">{% if perms.tickets.change_category %}
             <div class="dropdown">
@@ -51,7 +61,7 @@
     </table>
   </div>
   {% else %}
-  {% include "components/empty_state.html" with icon="icon-tags" message="No categories defined." hint="Categories route tickets and group them in reports." %}
+  {% if mapping_filter %}{% include "components/empty_state.html" with icon="icon-tags" message="No category matches this filter." hint="Every active category is fine here." %}{% else %}{% include "components/empty_state.html" with icon="icon-tags" message="No categories defined." hint="Categories route tickets and group them in reports." %}{% endif %}
   {% endif %}
 </div>
 {% endblock %}

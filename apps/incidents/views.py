@@ -199,7 +199,7 @@ class IncidentDetailView(PermMixin, DetailView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user, incident = self.request.user, self.object
-        ctx["updates"] = list(incident.updates.select_related("author"))
+        ctx["updates"] = list(incident.updates.select_related("author__vendor"))
         ctx["update_counts"] = {"updates": sum(1 for u in ctx["updates"] if u.kind == "comment"),
                                 "changes": sum(1 for u in ctx["updates"] if u.kind != "comment")}
         links = list(incident.ticket_links.select_related("ticket", "linked_by"))
@@ -248,8 +248,7 @@ def incident_take(request, pk):
         messages.error(request, "This incident already has an owner.")
     else:
         try:
-            services.assign_incident(incident=incident, actor=request.user, owner=request.user, vendor=incident.vendor,
-                                     request=request, check_assignable=False)
+            services.take_incident(incident=incident, actor=request.user, request=request)
             messages.success(request, f"You now own {incident.number}.")
         except ValidationError as exc:
             _flash(request, exc)
@@ -289,6 +288,8 @@ def incident_update_add(request, pk):
             messages.success(request, "Update posted.")
         except ValidationError as exc:
             _flash(request, exc)
+            if not services.can_view(request.user, incident):  # moved to another vendor meanwhile: the page would be a 404
+                return redirect("incidents:incident_list")
     else:
         _flash(request, form)
     return redirect("incidents:incident_detail", pk=pk)

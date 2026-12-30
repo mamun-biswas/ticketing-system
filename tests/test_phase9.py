@@ -51,6 +51,15 @@ def aware(y, m, d, h=10):
     return timezone.make_aware(datetime(y, m, d, h, 0))
 
 
+def detail_pairs(workbook):
+    """(label, value) neighbours on the Summary sheet of an Excel report (merged cells: only filled ones count)."""
+    pairs = set()
+    for row in workbook["Summary"].iter_rows(values_only=True):
+        filled = [v for v in row if v not in (None, "")]
+        pairs.update(zip(filled, filled[1:]))
+    return pairs
+
+
 class World(TestCase):
     def setUp(self):
         self.ops = Department.objects.create(name="Operations", code="OPS")
@@ -527,15 +536,17 @@ class ExportTests(World):
         self.assertEqual(r["Cache-Control"], "no-store")
         wb = self.load_xlsx(r)
         self.assertEqual(wb.sheetnames, ["Summary", "By status", "By priority", "By category", "Tickets"])
-        self.assertEqual(wb["Summary"]["A1"].value, "Titas Gas Ticketing System")
-        self.assertEqual(wb["Summary"]["A2"].value, "Ticket report")
+        # layout of 22 Dec 2026 (POST_PHASE_10 section 60): letterhead and title first, headings in row 5
+        self.assertEqual(wb["Summary"]["B2"].value, "Titas Gas Ticketing System")
+        self.assertEqual(wb["Summary"]["A4"].value, "Ticket report")
         sheet = wb["Tickets"]
-        self.assertEqual(sheet["A1"].value, "Ticket")
-        self.assertEqual(sheet["A2"].value, t.number)
-        self.assertEqual(sheet["B2"].value, "'=HYPERLINK(\"http://x\")")  # formula injection neutralised
-        self.assertAlmostEqual(sheet["L2"].value, 3.0, places=1)
-        self.assertIsInstance(sheet["J2"].value, datetime)
-        self.assertEqual(wb["By status"]["B1"].value, "Tickets")
+        self.assertEqual(sheet["A2"].value, "Ticket report: Tickets")
+        self.assertEqual(sheet["A5"].value, "Ticket")
+        self.assertEqual(sheet["A6"].value, t.number)
+        self.assertEqual(sheet["B6"].value, "'=HYPERLINK(\"http://x\")")  # formula injection neutralised
+        self.assertAlmostEqual(sheet["L6"].value, 3.0, places=1)
+        self.assertIsInstance(sheet["J6"].value, datetime)
+        self.assertEqual(wb["By status"]["B5"].value, "Tickets")
 
     def test_pdf_export(self):
         self.ticket(title="Printer & <scanner>")
@@ -641,7 +652,10 @@ class DashboardTests(World):
         now = timezone.now()
         late = self.ticket(title="late", priority=P.CRITICAL)
         done = self.status(self.ticket(title="done"), S.RESOLVED)
-        TicketSLA.objects.filter(ticket=late).update(resolution_due_at=now - timedelta(minutes=5), response_due_at=now - timedelta(minutes=5))
+        # started long ago, so its targets have passed: the dashboard uses the exact calculation of the SLA overview, not
+        # the stored due dates alone (owner decision, 26 Dec 2026)
+        TicketSLA.objects.filter(ticket=late).update(start_at=now - timedelta(days=30), resolution_due_at=now - timedelta(minutes=5),
+                                                     response_due_at=now - timedelta(minutes=5))
         TicketSLA.objects.filter(ticket=done).update(responded_at=now, resolution_met_at=now)
         sla = dash.dashboard(self.tm)["sla"]
         self.assertEqual(sla["overdue"], 1)
@@ -722,7 +736,6 @@ class EndToEndTests(World):
         x = self.get("employees", department=self.ops.pk, export="xlsx")
         from openpyxl import load_workbook
         wb = load_workbook(io.BytesIO(x.content))
-        self.assertEqual(wb["Assignees"]["A2"].value, "Sam Support")
-        self.assertIn("Requester department: Operations (incl. sub-departments)",
-                      [c.value for c in wb["Summary"]["A"]])
+        self.assertEqual(wb["Assignees"]["A6"].value, "Sam Support")
+        self.assertIn(("Requester department", "Operations (incl. sub-departments)"), detail_pairs(wb))
         self.assertEqual(TicketHistory.objects.filter(ticket=t).count() > 0, True)

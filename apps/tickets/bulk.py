@@ -3,14 +3,20 @@
 Every ticket still goes through the normal services (permissions, history, audit, SLA and notification signals).
 `tickets.services.BULK_LIMIT` / `bulk_actions` / `bulk_update` keep working (services hands them over on first use).
 """
+import time
+
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 
 from .access import assignable_users
 from .models import Ticket
 from .services import S, assign_ticket, change_status, status_permission, update_ticket_details
 
 BULK_LIMIT = 100
+# SQLite lets one connection write at a time, and a waiting one only looks again every few to 100 ms. Without a gap between
+# the tickets it practically never got its turn: saves of other people waited 1.1 s for a 100-ticket action, with it 18 ms
+# (longest 95 ms); the action itself takes 1.9 instead of 1.1 s (audit PERF-009, 26 Dec 2026). PostgreSQL needs no gap.
+SQLITE_GAP_SECONDS = 0.005
 BULK_STATUSES = (S.OPEN, S.IN_PROGRESS, S.PENDING, S.RESOLVED, S.CLOSED)
 
 
@@ -46,10 +52,13 @@ def bulk_update(*, actor, tickets, action, value, note="", request=None):
     if action == "status" and value not in dict(allowed["statuses"]):
         raise ValidationError("Choose a status you are allowed to set.")
     updated, unchanged, skipped = 0, 0, []
-    for ticket in tickets:
+    gap = SQLITE_GAP_SECONDS if connection.vendor == "sqlite" and not connection.in_atomic_block else 0
+    for position, ticket in enumerate(tickets):
+        if gap and position:
+            time.sleep(gap)
         try:
             with transaction.atomic():
-                ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+                ticket = Ticket.objects.select_for_update(no_key=True).get(pk=ticket.pk)
                 if action == "assign":
                     vendor = assignee.vendor if assignee is not None and assignee.vendor_id else ticket.vendor
                     changes = assign_ticket(ticket=ticket, actor=actor, assignee=assignee, vendor=vendor, request=request)

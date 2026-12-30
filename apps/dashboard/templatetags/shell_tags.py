@@ -214,6 +214,12 @@ MODULE_NAMES = {"accounts": "Users & departments", "auth": "Roles", "audit_logs"
 
 
 @register.filter
+def has_required(form):
+    """True when a visible field of the form must be filled in (components/required_note.html)."""
+    return any(f.field.required for f in form.visible_fields()) if form else False
+
+
+@register.filter
 def form_error_count(form):
     """Number of problems in a bound form: each field error plus each form-wide error (error summary, audit M2)."""
     return sum(len(errors) for errors in form.errors.values())

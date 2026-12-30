@@ -1,9 +1,11 @@
-// Shared by ticket and knowledge-article pages (moved from static/js/tickets.js, Dec 2026).
+// Shared by ticket, knowledge-article and vendor-document pages (moved from static/js/tickets.js, Dec 2026).
 
 // Attachments ([data-attach] file inputs on the new-ticket form, the comment box and the article form): files can be picked, dropped
 // or PASTED (Ctrl+V of a screenshot). Each pick adds to the list instead of replacing it; every file can be removed
 // again. Pasted images get a name like "screenshot-20261201-101530.png". The browser checks size and count for quick
 // feedback; the server validates every file again (type, content, size).
+// Single-file mode (an input without `multiple`, e.g. the vendor-document form): a new pick, drop or paste REPLACES
+// the chosen file instead of adding to the list.
 (function () {
   "use strict";
   var IMAGE = /^image\/(png|jpeg)$/;
@@ -21,7 +23,7 @@
     var list = scope.querySelector("[data-attach-list]"), err = scope.querySelector("[data-attach-error]");
     var zone = input.closest("[data-dropzone]");
     var maxBytes = +input.getAttribute("data-max-bytes") || 0, maxFiles = +input.getAttribute("data-max-files") || 0;
-    var files = [], urls = [];
+    var files = [], urls = [], single = !input.multiple;
     if (!list || !canSet()) { return; }   // old browser: the plain file input keeps working
 
     function sync() {
@@ -61,6 +63,11 @@
       input.setCustomValidity(problems.length ? problems.join(" ") : "");
     }
     function add(newFiles) {
+      if (single) {
+        if (newFiles.length) { files = [newFiles[newFiles.length - 1]]; }
+        sync();
+        return;
+      }
       Array.prototype.forEach.call(newFiles, function (f) {
         var dup = files.some(function (g) { return g.name === f.name && g.size === f.size && g.lastModified === f.lastModified; });
         if (!dup) { files.push(f); }

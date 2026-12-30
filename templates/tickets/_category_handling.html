@@ -1,0 +1,8 @@
+{# Handling departments of a category (new-ticket notification recipients only). h = tickets.services.category_handling_status()[pk] #}
+{% if h.source == "none" %}<span class="tv-badge tv-badge-inactive" title="Every ticket assigner receives “New ticket” for this category">Not mapped · all assigners notified</span>{% if h.own %}<div class="small text-secondary mt-1">Mapped but inactive: {% for d, active in h.own %}{{ d.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+{% else %}
+  {% if h.source == "parent" %}<span class="small text-secondary">Uses parent:</span> {% endif %}
+  <span class="tv-chips-static d-inline-flex flex-wrap gap-1">{% for d in h.effective %}<span class="tv-tag">{{ d.name }}</span>{% endfor %}</span>
+  {% if h.source == "own" %}{% for d, active in h.own %}{% if not active %} <span class="tv-tag text-secondary" title="Inactive department - ignored">{{ d.name }} (inactive)</span>{% endif %}{% endfor %}{% endif %}
+  {% if h.needs_attention %}<div class="mt-1"><span class="tv-badge tv-badge-warning" title="None of these departments has an active ticket assigner, so every assigner is notified">No active assigner · all assigners notified</span></div>{% endif %}
+{% endif %}

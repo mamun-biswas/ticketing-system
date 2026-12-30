@@ -18,7 +18,7 @@
 
 <div class="tv-card" id="ticketResults">
   {# Quick views #}
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3">
+  <div class="tv-list-head">
     <nav class="tv-segmented" aria-label="Quick views">
       {% for key, label, url in scope_links %}<a href="{{ url }}" class="{% if scope == key %}active{% endif %}"{% if scope == key %} aria-current="page"{% endif %} data-loading-link="#ticketTable">{{ label }}</a>{% endfor %}
     </nav>
@@ -78,19 +78,19 @@
   {% if tickets %}
   {% if bulk %}{% include "tickets/_bulk_bar.html" %}{% endif %}
   <div class="table-responsive tv-table-sticky">
-    <table class="table tv-table tv-table-stack table-hover align-middle mb-0">
+    <table class="table tv-table tv-table-fit tv-tickets tv-table-stack table-hover align-middle mb-0">
       <caption class="visually-hidden">Tickets, sorted by {{ sort|cut:"-" }}{% if sort|first == "-" %} (descending){% endif %}</caption>
       <thead><tr>
         {% if bulk %}<th scope="col" class="tv-col-check"><label class="tv-check-hit"><input class="form-check-input" type="checkbox" id="bulkAll" data-bulk-all><span class="visually-hidden">Select all tickets on this page</span></label></th>{% endif %}
         {% include "components/sort_th.html" with key="number" label="Ticket" url=sort_urls.number sort=sort target="#ticketTable" %}
-        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort target="#ticketTable" %}
-        {% include "components/sort_th.html" with key="priority" label="Priority" url=sort_urls.priority sort=sort target="#ticketTable" %}
-        {% if perms.sla.view_ticketsla %}<th scope="col" class="d-none d-md-table-cell">SLA · due</th>{% endif %}
-        <th scope="col" class="d-none d-lg-table-cell">Assignee</th>
-        <th scope="col" class="d-none d-xl-table-cell">Requester</th>
-        {% if not request.user.vendor_id %}<th scope="col" class="d-none d-xxl-table-cell">Vendor</th>{% endif %}
-        {% include "components/sort_th.html" with key="created" label="Created" url=sort_urls.created sort=sort cls="d-none d-md-table-cell" target="#ticketTable" %}
-        <th scope="col"><span class="visually-hidden">Actions</span></th>
+        {% include "components/sort_th.html" with key="status" label="Status" url=sort_urls.status sort=sort cls="tv-c-status" target="#ticketTable" %}
+        {% include "components/sort_th.html" with key="priority" label="Priority" url=sort_urls.priority sort=sort cls="tv-c-prio tv-not-sm" target="#ticketTable" %}
+        {% if perms.sla.view_ticketsla %}<th scope="col" class="d-none d-md-table-cell tv-c-sla">SLA · due</th>{% endif %}
+        <th scope="col" class="d-none d-md-table-cell tv-c-person">Assignee</th>
+        <th scope="col" class="tv-c-who">Requester</th>
+        {% if not request.user.vendor_id %}<th scope="col" class="tv-from-1650 tv-c-vendor">Vendor</th>{% endif %}
+        {% include "components/sort_th.html" with key="created" label="Created" url=sort_urls.created sort=sort cls="d-none d-md-table-cell tv-c-date" target="#ticketTable" %}
+        <th scope="col" class="tv-col-actions"><span class="visually-hidden">Actions</span></th>
       </tr></thead>
       <tbody>
       {% for t in tickets %}{% with info=sla_map|lookup:t.pk %}
@@ -100,25 +100,28 @@
           {# phase 3: two lines - reference and category on one quiet line, then the title #}
           <div class="tv-row-ref"><span class="tv-ref">{{ t.number }}</span><span class="tv-sep" aria-hidden="true">·</span><span class="tv-row-cat">{{ t.category.name }}{% if t.subcategory %} › {{ t.subcategory.name }}{% endif %}</span></div>
           <a class="tv-row-link" href="{% url 'tickets:ticket_detail' t.pk %}">{{ t.title|truncatechars:80 }}</a>
-          {# Phones and small tablets: the SLA and Assignee columns are hidden there, so their facts move under the title (UI/UX audit H4). #}
-          <div class="tv-row-meta d-lg-none">
+          {# Owner decisions of 29 Dec 2026: the requester has its column at every width; from 768 px (tablet) on all columns are shown, only Vendor needs 1650 px. Below 768 px assignee, an SLA that needs attention and (576-767 px) the priority stand under the title (audit H4). #}
+          <div class="tv-row-meta d-md-none">
+            <span class="tv-only-sm tv-prio tv-prio-{{ t.priority }}"><span class="visually-hidden">Priority: </span><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ t.get_priority_display }}</span>
             {% if info and info.state != 'running' and info.state != 'met' %}<span class="d-md-none"><span class="visually-hidden">Service level: </span>{% include "sla/_state_badge.html" with state=info.state %}{% if info.due %} <span class="tv-cell-sub d-inline tv-num">due {{ info.due|date:"d M, H:i" }}</span>{% endif %}</span>{% endif %}
             <span class="tv-cell-sub d-inline"><i class="icon-user" aria-hidden="true"></i> {% if t.assignee %}<span class="visually-hidden">Assignee: </span>{{ t.assignee.display_name }}{% if t.assignee.vendor_id %} ({{ t.assignee.vendor.name }}){% endif %}{% else %}Unassigned{% endif %}</span>
           </div>
         </td>
         <td>{% include "tickets/_badges.html" with kind="status" value=t.status label=t.get_status_display %}</td>
-        <td><span class="tv-prio tv-prio-{{ t.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ t.get_priority_display }}</span></td>
+        <td class="tv-not-sm"><span class="tv-prio tv-prio-{{ t.priority }}"><span class="tv-prio-bars" aria-hidden="true"><i></i><i></i><i></i></span>{{ t.get_priority_display }}</span></td>
         {% if perms.sla.view_ticketsla %}<td class="d-none d-md-table-cell text-nowrap">
           {% if info %}{% include "sla/_state_badge.html" with state=info.state %}
-            {% if info.due %}<div class="tv-cell-sub tv-num" title="{{ info.due|date:'d M Y H:i' }}">Due {{ info.due|date:"d M, H:i" }}</div>{% elif info.paused and info.state != 'met' %}<div class="tv-cell-sub">Clock paused</div>{% endif %}
+            {% if info.due %}<div class="tv-cell-sub tv-num" title="{{ info.due|date:'d M Y H:i' }}">Due {{ info.due|date:"d M, H:i" }}</div>{% elif info.paused and info.state != 'met' and info.state != 'met_late' %}<div class="tv-cell-sub">Clock paused</div>{% endif %}
           {% else %}<span class="text-secondary">—</span>{% endif %}</td>{% endif %}
-        <td class="d-none d-lg-table-cell text-nowrap">
-          {% if t.assignee %}<span class="d-inline-flex align-items-center gap-2"><span class="tv-avatar" aria-hidden="true">{{ t.assignee|initials }}</span><span class="small">{{ t.assignee.display_name }}{% if t.assignee.vendor_id %}<span class="tv-cell-sub d-block">{{ t.assignee.vendor.name }}</span>{% endif %}</span></span>
+        <td class="d-none d-md-table-cell tv-cell-assignee">
+          {% if t.assignee %}<span class="tv-person"><span class="tv-avatar" aria-hidden="true">{{ t.assignee|initials }}</span><span class="small"><span class="tv-cut" title="{{ t.assignee.display_name }}">{{ t.assignee.display_name }}</span>{% if t.assignee.vendor_id %}<span class="tv-cell-sub tv-cut" title="{{ t.assignee.vendor.name }}">{{ t.assignee.vendor.name }}</span>{% endif %}</span></span>
           {% else %}<span class="small text-secondary">Unassigned</span>{% endif %}
+          {# the Vendor column needs 1650 px; below that a vendor that the assignee does not already show stands here #}
+          {% if t.vendor and not request.user.vendor_id and t.assignee.vendor_id != t.vendor_id %}<span class="tv-cell-sub tv-cut tv-until-1650" title="Vendor: {{ t.vendor.name }}"><i class="icon-building-2" aria-hidden="true"></i> <span class="visually-hidden">Vendor: </span>{{ t.vendor.name }}</span>{% endif %}
         </td>
-        <td class="d-none d-xl-table-cell text-nowrap"><div class="small">{{ t.requester.display_name }}</div>{% if t.requester.department and not request.user.vendor_id %}<div class="tv-cell-sub">{{ t.requester.department.name }}</div>{% endif %}</td>
-        {% if not request.user.vendor_id %}<td class="d-none d-xxl-table-cell small text-nowrap">{{ t.vendor.name|or_dash }}</td>{% endif %}
-        <td class="d-none d-md-table-cell text-nowrap"><div class="small tv-num" title="{{ t.created_at|date:'d M Y H:i' }}">{{ t.created_at|date:"d M Y" }}</div><div class="tv-cell-sub">{{ t.created_at|ago }}</div></td>
+        <td class="tv-cell-requester"><span class="tv-stack-label">Requester</span><div class="small tv-requester-name">{{ t.requester.display_name }}</div>{% if t.requester.department and not request.user.vendor_id %}<div class="tv-cell-sub tv-cut" title="{{ t.requester.department.name }}">{{ t.requester.department.name }}</div>{% endif %}</td>
+        {% if not request.user.vendor_id %}<td class="tv-from-1650 small"><span class="tv-cut"{% if t.vendor %} title="{{ t.vendor.name }}"{% endif %}>{{ t.vendor.name|or_dash }}</span></td>{% endif %}
+        <td class="d-none d-md-table-cell text-nowrap tv-cell-date"><div class="small tv-num" title="{{ t.created_at|date:'d M Y H:i' }}">{{ t.created_at|date:"d M Y" }}</div><div class="tv-cell-sub tv-row-ago">{{ t.created_at|ago }}</div></td>
         <td class="text-end tv-col-actions">
           <div class="dropdown">
             <button class="btn btn-sm btn-ghost px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ t.number }}"><i class="icon-ellipsis" aria-hidden="true"></i></button>
